@@ -24,7 +24,7 @@ import logging
 from microscope_command_server.client.client import QuPathTestClient
 from microscope_control.config.manager import ConfigManager
 from ppm_library.ppm.polarizer_calibration import PolarizerCalibrationUtils
-from ppm_library.imaging.background import BackgroundCorrectionUtils
+from microscope_imageprocessing.correction.background import BackgroundCorrectionUtils
 
 # Import the analysis module from same package
 try:

@@ -5,6 +5,17 @@ All notable changes to the PPM Library will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Removed
+
+- **BREAKING: `ppm_library` no longer re-exports `CPUDebayer` or `BackgroundCorrectionUtils`.**
+  Import them from `microscope_imageprocessing` instead
+  (`from microscope_imageprocessing import CPUDebayer, BackgroundCorrectionUtils`).
+  The modules behind them (`ppm_library.debayering`, `ppm_library.imaging.background`)
+  and the unused `GPUDebayer` module and `verify_gpu.py` script are gone; their tests
+  moved to `microscope_imageprocessing`, which has the same code.
+
 ## [1.5.0] - 2026-08-07
 
 ### Changed

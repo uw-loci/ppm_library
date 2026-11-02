@@ -7,7 +7,7 @@ image processing operations such as birefringence calculations for PPM imaging.
 
 import pathlib
 import shutil
-from typing import Optional, Dict
+from typing import Optional
 import numpy as np
 import tifffile as tf
 import logging
@@ -43,14 +43,6 @@ class TifWriterUtils:
                         "zlib"/"deflate" work without additional dependencies
         """
         _mi_ome_writer(filename, pixel_size_um, data, compression)
-
-    @staticmethod
-    def format_imagetags(tags: dict) -> Dict[str, dict]:
-        """Format image tags by grouping by prefix."""
-        dx = {}
-        for k in set([key.split("-")[0] for key in tags]):
-            dx.update({k: {key: tags[key] for key in tags if key.startswith(k)}})
-        return dx
 
     @staticmethod
     def create_birefringence_tile(

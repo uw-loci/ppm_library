@@ -7,9 +7,10 @@ A unified library for polarized light microscopy (PPM) that provides:
 **Acquisition Support:**
 - Hardware polarizer calibration (finding crossed polarizer positions)
 - PPM rotation sensitivity testing and birefringence analysis
-- Background/flatfield correction
-- Bayer pattern debayering (CPU and GPU)
-- TIFF writing with metadata
+- PPM tile arithmetic (birefringence, sum) and TIFF writing with metadata
+
+Background correction and debayering are in microscope_imageprocessing, which
+this library depends on; import them from there.
 
 **Image Analysis:**
 - Hue-to-angle calibration (extracting fiber angles from PPM images)
@@ -19,18 +20,6 @@ A unified library for polarized light microscopy (PPM) that provides:
 
 This library has no dependencies on microscope hardware or control systems,
 making it suitable for both real-time acquisition and offline analysis.
-
-Example Usage - Acquisition Support:
------------------------------------
-from ppm_library import BackgroundCorrectionUtils, CPUDebayer
-
-# Background correction
-corrector = BackgroundCorrectionUtils()
-corrected_image = corrector.apply_flatfield(raw_image, background_image)
-
-# Debayering
-debayer = CPUDebayer(pattern='RGGB')
-rgb_image = debayer.debayer(bayer_image)
 
 Example Usage - Image Analysis:
 ------------------------------
@@ -62,9 +51,7 @@ __author__ = "Mike Nelson, Bin Li, Jenu Chacko"
 # Hardware/Acquisition Support (existing)
 # =============================================================================
 from ppm_library.ppm.polarizer_calibration import PolarizerCalibrationUtils
-from ppm_library.imaging.background import BackgroundCorrectionUtils
 from ppm_library.imaging.writer import TifWriterUtils
-from ppm_library.debayering.cpu import CPUDebayer
 
 # =============================================================================
 # Hue-to-Angle Calibration (from PSTACS ppmlibrary)
@@ -109,9 +96,7 @@ from ppm_library.analysis import (
 __all__ = [
     # Hardware/Acquisition Support
     "PolarizerCalibrationUtils",
-    "BackgroundCorrectionUtils",
     "TifWriterUtils",
-    "CPUDebayer",
     # Hue-to-Angle Calibration
     "RadialCalibrator",
     "RadialCalibrationResult",

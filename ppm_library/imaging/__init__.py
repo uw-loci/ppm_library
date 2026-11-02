@@ -2,13 +2,11 @@
 Imaging package - General image processing utilities.
 
 This package contains image processing functionality including:
-- Background/flatfield correction
 - TIFF writing with metadata
 - PPM image loading and angle extraction
 - Hue correction and preprocessing
 
 Modules:
-    background: Background correction utilities (BackgroundCorrectionUtils)
     writer: TIFF writing utilities (TifWriterUtils)
     ppm_image: PPM image loading and angle extraction (PPMImage, AngleMap)
     hue_correction: Hue correction and preprocessing utilities
@@ -19,7 +17,6 @@ Note:
 """
 
 from ppm_library.imaging.writer import TifWriterUtils
-from ppm_library.imaging.background import BackgroundCorrectionUtils
 from ppm_library.imaging.ppm_image import PPMImage, AngleMap, load_ppm_image
 from ppm_library.imaging.hue_correction import (
     hue_shift,
@@ -32,7 +29,6 @@ from ppm_library.imaging.hue_correction import (
 __all__ = [
     # Existing
     "TifWriterUtils",
-    "BackgroundCorrectionUtils",
     # PPM image processing
     "PPMImage",
     "AngleMap",

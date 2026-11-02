@@ -31,7 +31,7 @@ PPM-specific analysis and acquisition support for polarized light microscopy.
 
 ### General Utilities (via microscope_imageprocessing)
 
-The following utilities are provided by the [`microscope_imageprocessing`](https://github.com/uw-loci/microscope_imageprocessing) dependency and re-exported for convenience:
+The following utilities are provided by the [`microscope_imageprocessing`](https://github.com/uw-loci/microscope_imageprocessing) dependency. Import them from there; this library does not re-export them:
 - **Debayering**: CPU-based Bayer pattern demosaicing (`CPUDebayer`)
 - **Background Correction**: Flat-field correction (`BackgroundCorrectionUtils`)
 - **OME-TIFF I/O**: Standards-compliant TIFF writing with metadata (`ome_tiff_writer`)
@@ -72,8 +72,9 @@ pip install -e ".[dev]"
 from microscope_imageprocessing import BackgroundCorrectionUtils, CPUDebayer
 
 # Background correction
-corrector = BackgroundCorrectionUtils()
-corrected = corrector.apply_flatfield(raw_image, background_image)
+corrected = BackgroundCorrectionUtils.apply_flat_field_correction(
+    raw_image, background_image, scaling_factor=1.0
+)
 
 # Debayering
 debayer = CPUDebayer(pattern='RGGB')
@@ -168,7 +169,7 @@ corrected = hue_shift(image, shift)
 - `render_window_orientation_overlay()` - HSV-based heatmap of per-window dominant orientation, saturation gated by order parameter
 - `save_window_metrics()` - Export per-window metrics to both `.npz` (full arrays) and `windows.json` (per-window records for non-numpy languages)
 
-### From `microscope_imageprocessing` (dependency, re-exported)
+### From `microscope_imageprocessing` (dependency, import from there)
 - `CPUDebayer` - Bayer pattern demosaicing
 - `BackgroundCorrectionUtils` - Flat-field correction
 - `ome_tiff_writer` - OME-TIFF writing with metadata
@@ -185,8 +186,7 @@ pip install -e ".[dev]"
 pytest
 
 # Run specific test file
-pytest tests/test_debayering.py
-pytest tests/test_debayering.py
+pytest tests/test_analysis.py
 
 # Run with coverage report
 pytest --cov=ppm_library --cov-report=html
