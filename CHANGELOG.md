@@ -34,8 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The calibration plot draws the measured spoke axes through the hub and shows the
   table next to the straight line. New warnings: `SPOKE_SPACING`, `SPOKE_FIT`,
   `NOT_MONOTONIC`, `RADII`, `MISSING_SPOKES`.
-- `RadialCalibrator` drops `rotation_search_degrees`, and the result drops
-  `rotation`. The radii are clamped to 30-90% of the measured pattern radius.
+- **BREAKING: `RadialCalibrator` no longer accepts `rotation_search_degrees`, and
+  `RadialCalibrationResult` no longer has `rotation`.** Remove those arguments from
+  callers. The radii are clamped to 30-90% of the measured pattern radius.
+- `calibrate_radial()` defaults to `n_spokes=16` (was 17), matching `RadialCalibrator`
+  and the sunburst slide.
 
 ### Removed
 

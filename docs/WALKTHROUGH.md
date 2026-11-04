@@ -92,9 +92,9 @@ The calibration process:
 
 The hue does not change at a constant rate with angle, so the straight line alone can be several degrees off between spokes. `calibration.lut_rms_deg` estimates the table's error (each spoke predicted from the others) and `calibration.linear_rms_deg` gives the straight line's error at the spokes.
 
-![Calibration Results](images/calibration_with_unwrapping.png)
+![Calibration Results](images/calibration_spoke_axes.png)
 
-*Calibration visualization showing: (left) detected sampling lines, (middle) hue channel, (right) hue vs angle regression*
+*Calibration plot for a -7 deg image of the reference slide on the PPM rig: (top left) the measured spoke axes through the hub, (top right) the foreground mask, (bottom left) hue vs angle with the table used for analysis and the straight line, (bottom right) results and warnings. This image was overexposed, so the SATURATION warning applies.*
 
 ### Calibration Quality Indicators
 

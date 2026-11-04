@@ -217,7 +217,7 @@ Use a sunburst calibration slide with spokes at known orientations (synthetic ph
 
 The calibrator measures each spoke's axis and hue and builds a hue-to-angle table through the spokes (a straight-line fit is saved too, for display colormaps):
 
-![Calibration Results](docs/images/calibration_updated.png)
+![Calibration Results](docs/images/calibration_spoke_axes.png)
 
 ### 3. Extract Fiber Angles
 
