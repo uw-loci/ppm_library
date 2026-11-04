@@ -427,6 +427,7 @@ python examples/create_phantom.py
 - Ensure sunburst pattern is in focus
 - Try adjusting `saturation_threshold` and `value_threshold`
 - Check for dust or artifacts on the calibration slide
+- Read the calibration warnings (see Calibration Warnings above): `SPOKE_SPACING` or `SPOKE_FIT` means a spoke was measured off its true position (dust, a damaged spoke, or a wrong hub); check the spoke axes on the plot; `RADII` means the configured sampling radii were replaced
 
 ### No Valid Pixels in Analysis
 
