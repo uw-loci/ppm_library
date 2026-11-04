@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Sunburst calibration measures each spoke where it is.** `RadialCalibrator` used to
+  sample lines from an assumed hub at angles chosen by the lowest hue spread within
+  +/-3 deg. A spoke is a flat-topped band, so that search landed anywhere on the
+  spoke or partly in the gap, and a hub a few pixels off tilted every line. On the
+  PPM rig's -7 deg image (October 2026) the hub was 8 px off and the sampled lines
+  missed the spoke centers. Now the hub comes from the directions of the spoke
+  edges, each spoke's angle from a line fitted through the midpoints of its two
+  edges on both halves of the pattern (spacing 11.1-11.5 deg against 11.25), and the
+  hub is refined to where those lines cross. A clicked center is only a hint.
+- Spoke hues are read from the middle of each spoke, without clipped pixels when the
+  spoke has enough unclipped ones.
+- 10- to 16-bit calibration images were cast to uint8 without scaling, which wraps.
+
+### Changed
+
+- **Hue maps to angle through a table through the spokes.** The hue does not change
+  at a constant rate with angle: on the rig's +/-7 deg images a straight line is
+  2.2 and 3.5 deg RMS off at the spokes, the table 0.5 and 1.4 deg (each spoke
+  predicted from the others). The `.npz` gains `lut_angle` (angle at shifted hue
+  i / (n - 1)), `linear_rms_deg` and `lut_rms_deg`; `hue_to_angle` and
+  `angle_to_hue` use the table when it is present. The straight-line fields are
+  unchanged and still used by display colormaps.
+- The calibration plot draws the measured spoke axes through the hub and shows the
+  table next to the straight line. New warnings: `SPOKE_SPACING`, `SPOKE_FIT`,
+  `NOT_MONOTONIC`, `RADII`, `MISSING_SPOKES`.
+- `RadialCalibrator` drops `rotation_search_degrees`, and the result drops
+  `rotation`. The radii are clamped to 30-90% of the measured pattern radius.
+
 ### Removed
 
 - **BREAKING: `ppm_library` no longer re-exports `CPUDebayer` or `BackgroundCorrectionUtils`.**

@@ -82,6 +82,11 @@ class PPMAnalysisResult:
             cal_inv_intercept=np.array([self.calibration.inv_intercept]),
             cal_r_squared=np.array([self.calibration.r_squared]),
             cal_hue_offset=np.array([self.calibration.hue_offset]),
+            **(
+                {}
+                if self.calibration.lut_angle is None
+                else {"cal_lut_angle": np.asarray(self.calibration.lut_angle)}
+            ),
             # Provenance
             ppm_library_version=np.array([ppm_library.__version__]),
         )

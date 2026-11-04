@@ -215,7 +215,7 @@ Use a sunburst calibration slide with spokes at known orientations (synthetic ph
 
 ### 2. Create Calibration Model
 
-The calibrator fits a linear regression between hue and angle:
+The calibrator measures each spoke's axis and hue and builds a hue-to-angle table through the spokes (a straight-line fit is saved too, for display colormaps):
 
 ![Calibration Results](docs/images/calibration_updated.png)
 

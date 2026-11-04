@@ -84,16 +84,21 @@ calibration.save("my_calibration.npz")
 ### Understanding Calibration Output
 
 The calibration process:
-1. Detects the center of the sunburst pattern
-2. Samples hue values along radial lines at each spoke
-3. Fits a linear regression between hue and angle
-4. Handles circular hue wrapping automatically
+1. Finds the hub of the sunburst, where the spoke edges point
+2. Measures each spoke's axis: the midpoint between its two edges at many radii, on both halves of the pattern, fitted with a straight line. The hub is refined to where the axes cross
+3. Reads each spoke's hue from the middle of the spoke, leaving out clipped pixels
+4. Builds a monotonic hue-to-angle table through the spokes (`lut_angle`, used by `hue_to_angle`), and a straight-line fit (`inv_slope`, `inv_intercept`) for display colormaps
+5. Handles circular hue wrapping automatically
+
+The hue does not change at a constant rate with angle, so the straight line alone can be several degrees off between spokes. `calibration.lut_rms_deg` estimates the table's error (each spoke predicted from the others) and `calibration.linear_rms_deg` gives the straight line's error at the spokes.
 
 ![Calibration Results](images/calibration_with_unwrapping.png)
 
 *Calibration visualization showing: (left) detected sampling lines, (middle) hue channel, (right) hue vs angle regression*
 
 ### Calibration Quality Indicators
+
+The R-squared below is that of the straight-line fit; the table is what analysis uses.
 
 | R-squared | Quality | Notes |
 |-----------|---------|-------|
@@ -108,6 +113,9 @@ The calibrator reports warnings for common issues:
 - **SATURATION**: Pixels are overexposed (reduce exposure)
 - **LOW_SAMPLES**: Spoke is faded or missing
 - **HIGH_VARIANCE**: Measurement is noisy
+- **SPOKE_SPACING** / **SPOKE_FIT**: A spoke was measured off the even spacing of the others, or is not straight
+- **NOT_MONOTONIC**: Spoke hues do not run in one direction, so no table was made
+- **RADII**: The configured radii did not fit the pattern and were replaced
 
 ```python
 # Check for warnings

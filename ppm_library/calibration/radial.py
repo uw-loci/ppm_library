@@ -1,25 +1,32 @@
 """
 Radial Calibration Module.
 
-This module provides tools for creating hue-to-angle linear regression models
-using radial sampling from calibration slides with sunburst/fan patterns.
+Builds the hue-to-angle mapping for PPM from an image of the sunburst reference slide,
+whose spokes point at known, evenly spaced orientations.
 
-This approach samples hue values along radial lines (spokes) from the center
-of the pattern, fitting a linear regression between hue and orientation angle.
+Each spoke's orientation is measured from the spoke itself: the midpoints between its
+two edges, at many radii and on both halves of the pattern, are fitted with a straight
+line. The hub is where those lines meet. Each spoke's hue is read from its core,
+leaving out clipped pixels. The result maps hue to angle with a monotone table through
+the spokes (the hue does not change at a constant rate with angle), and also carries a
+straight-line fit for display colormaps.
+
+Angles are degrees counterclockwise from image +x, with y up.
 """
 
+import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Optional, Tuple, List, Union
 
 import numpy as np
-from scipy import ndimage, stats
-from skimage import color, morphology, measure
+from scipy import ndimage
+from skimage import color
 from skimage.io import imread
 import matplotlib.colors as mcolors
 
 # ROYGBIV color positions in hue space (0-1)
-# Red=0, Orange≈0.08, Yellow≈0.17, Green≈0.33, Blue≈0.58, Indigo≈0.67, Violet≈0.75, Red=1.0
+# Red=0, Orange~0.08, Yellow~0.17, Green~0.33, Blue~0.58, Indigo~0.67, Violet~0.75, Red=1.0
 ROYGBIV_COLORS = [
     (0.000, "R", "red"),
     (0.083, "O", "orange"),
@@ -187,21 +194,158 @@ def _circular_hue_std(hue_values: np.ndarray) -> float:
     return float(np.sqrt(-2.0 * np.log(R)) / (2.0 * np.pi))
 
 
+# Spoke finding
+_HUB_VOTE_EDGES = 10000  # edge pixels that vote for the hub position
+_HUB_HINT_RADIUS_PX = 60  # how far from a supplied hint the hub may be
+_ANGLE_STEP_DEG = 0.1  # angular sampling of the polar resample
+_BAND_PX = 4  # radii averaged into one band when locating a spoke's edges
+_INNER_FRACTION = 0.3  # inside this fraction of the pattern radius the spokes blur together
+_OUTER_FRACTION = 0.9  # outside this fraction the line reaches the rim
+_MAX_CENTER_ITERATIONS = 12
+_CENTER_TOLERANCE_PX = 0.05
+_SPACING_TOLERANCE_DEG = 1.5
+_LINE_RMS_TOLERANCE_PX = 1.5
+
+# Hue reading
+_CORE_FRACTION = 0.2  # half-width of the hue core, as a fraction of the spoke period
+_MIN_UNCLIPPED_PIXELS = 20
+
+# Hue-to-angle table: angle at shifted hue i / (_LUT_SIZE - 1), i = 0.._LUT_SIZE - 1
+_LUT_SIZE = 1025
+
+
+def _clip_level(raw_image: np.ndarray) -> float:
+    """The value at which a channel of this image clips.
+
+    uint8 clips at 255. Wider integer images are assumed to hold the camera's own bit
+    depth (8, 10, 12, 14 or 16 bits), read from the largest value present.
+    """
+    if raw_image.dtype == np.uint8:
+        return 255.0
+    if np.issubdtype(raw_image.dtype, np.floating):
+        return 1.0 if raw_image.max() <= 1.0 else float(raw_image.max())
+    peak = int(raw_image.max())
+    for bits in (8, 10, 12, 14, 16):
+        if peak <= (1 << bits) - 1:
+            return float((1 << bits) - 1)
+    return float(peak)
+
+
+def _polar(
+    img: np.ndarray, center: Tuple[float, float], radii: np.ndarray, theta: np.ndarray
+) -> np.ndarray:
+    """Resample img on a polar grid: rows are radii, columns are angles.
+
+    Angles are counterclockwise from image +x with y up (x = cx + r cos, y = cy - r sin).
+    """
+    cy, cx = center
+    xs = cx + radii[:, None] * np.cos(theta)[None, :]
+    ys = cy - radii[:, None] * np.sin(theta)[None, :]
+    return ndimage.map_coordinates(img, [ys, xs], order=1, mode="nearest")
+
+
+def _edge_midpoint(profile: np.ndarray, predicted: int, half_window: int) -> Optional[float]:
+    """Angular position (in profile samples) of the spoke nearest `predicted`.
+
+    `profile` wraps around the circle. Within one spoke period either side of the
+    prediction, the darkest sample on each side is a gap; the spoke is the plateau
+    between them, and its position is the midpoint of the two crossings of
+    half-height. Returns None when there is no clear spoke there.
+    """
+    n = len(profile)
+    idx = np.arange(predicted - half_window, predicted + half_window + 1)
+    v = profile[idx % n]
+    mid = len(v) // 2
+    left = int(np.argmin(v[:mid]))
+    right = mid + int(np.argmin(v[mid:]))
+    top = left + int(np.argmax(v[left : right + 1]))
+    floor = 0.5 * (v[left] + v[right])
+    if v[top] - floor < 0.05:
+        return None
+    level = 0.5 * (v[top] + floor)
+    i = top
+    while i > left and v[i] >= level:
+        i -= 1
+    x_left = i + (level - v[i]) / (v[i + 1] - v[i])
+    i = top
+    while i < right and v[i] >= level:
+        i += 1
+    x_right = i - 1 + (level - v[i - 1]) / (v[i] - v[i - 1])
+    return float(idx[0] + 0.5 * (x_left + x_right))
+
+
+def _periodic_pchip(hs: np.ndarray, angles: np.ndarray, sign: float):
+    """Monotone cubic through (hs, angles), extended one hue cycle each way.
+
+    One hue cycle (shifted hue + 1) is half a turn of orientation (angle + 180 in the
+    direction the hue runs), so copies of the points one cycle either side make the
+    curve continuous across the hue wrap.
+    """
+    from scipy.interpolate import PchipInterpolator
+
+    knots_h = np.r_[hs - 1.0, hs, hs + 1.0]
+    knots_a = np.r_[angles - sign * 180.0, angles, angles + sign * 180.0]
+    return PchipInterpolator(knots_h, knots_a)
+
+
+def _build_angle_table(
+    hs: np.ndarray, angles: np.ndarray, sign: float
+) -> Tuple[Optional[np.ndarray], float]:
+    """Hue-to-angle table over shifted hue [0, 1], and its leave-one-out RMS error.
+
+    `hs` must be sorted and `angles` unwrapped in that order. The table is None when the
+    angles do not move in one direction with hue. The error estimate predicts each spoke
+    from the others, which doubles the gap around it, so it overstates the error of the
+    full table.
+    """
+    if len(hs) < 3 or sign == 0 or not np.all(np.diff(angles) * sign > 0):
+        return None, float("nan")
+    if not np.all(np.diff(hs) > 0):
+        return None, float("nan")
+    grid = np.linspace(0.0, 1.0, _LUT_SIZE)
+    table = _periodic_pchip(hs, angles, sign)(grid)
+    errors = []
+    for i in range(len(hs)):
+        keep = np.arange(len(hs)) != i
+        if keep.sum() >= 3:
+            errors.append(float(_periodic_pchip(hs[keep], angles[keep], sign)(hs[i])) - angles[i])
+    rms = float(np.sqrt(np.mean(np.square(errors)))) if errors else float("nan")
+    return table, rms
+
+
+def _table_hue_to_angle(hue_shifted: np.ndarray, table: np.ndarray) -> np.ndarray:
+    grid = np.linspace(0.0, 1.0, len(table))
+    return np.interp(hue_shifted, grid, table)
+
+
+def _table_angle_to_hue(angle: np.ndarray, table: np.ndarray) -> np.ndarray:
+    grid = np.linspace(0.0, 1.0, len(table))
+    if table[-1] < table[0]:
+        table, grid = table[::-1], grid[::-1]
+    low = table[0]
+    wrapped = low + np.mod(np.asarray(angle, dtype=float) - low, 180.0)
+    return np.interp(wrapped, table, grid)
+
+
 @dataclass
 class RadialSample:
     """Data for a single radial sample."""
 
-    angle: float  # Angle in degrees (0-180)
-    hue_mean: float  # Circular mean hue value along the radial line
+    angle: float  # Orientation of the spoke's fitted axis, degrees in [0, 180)
+    hue_mean: float  # Circular mean hue of the spoke core
     hue_std: float  # Circular standard deviation of hue
-    n_samples: int  # Number of pixels sampled
+    n_samples: int  # Number of pixels the hue was read from
+    n_clipped: int = 0  # Core pixels with a channel at the clip level
+    line_rms_px: float = 0.0  # RMS distance of the spoke's edge midpoints from its axis
+    hue_from_clipped: bool = False  # too few unclipped pixels; hue includes clipped ones
 
 
 @dataclass
 class RadialCalibrationResult:
     """Result of radial calibration."""
 
-    # Regression coefficients: angle = inv_slope * hue_shifted + inv_intercept
+    # Straight-line fit: angle = inv_slope * hue_shifted + inv_intercept. Display
+    # colormaps use it; hue_to_angle uses lut_angle when there is one.
     slope: float  # hue_shifted = slope * angle + intercept
     intercept: float
     inv_slope: float  # angle = inv_slope * hue_shifted + inv_intercept
@@ -211,17 +355,24 @@ class RadialCalibrationResult:
     # Hue offset for unwrapping (hue_shifted = (hue_raw - hue_offset) % 1.0)
     hue_offset: float
 
-    # Raw data (hue_values are shifted)
+    # Per-spoke data in angle order (hue_values are shifted)
     angles: np.ndarray
     hue_values: np.ndarray  # Shifted hue values
     samples: List[RadialSample]
 
-    # Center detection
-    center: Tuple[int, int]  # (y, x) pixel coordinates
+    # Hub of the pattern
+    center: Tuple[float, float]  # (y, x) pixel coordinates
 
     # Diagnostics
     warnings: List[str] = None  # List of warning messages
-    rotation: float = 0.0  # Optimal rotation offset found
+
+    # Hue-to-angle table: lut_angle[i] is the angle (degrees, not wrapped) at shifted
+    # hue i / (len(lut_angle) - 1). None for files made before the table existed.
+    lut_angle: Optional[np.ndarray] = None
+    linear_rms_deg: float = float("nan")  # RMS angle error of the straight line at the spokes
+    lut_rms_deg: float = float("nan")  # leave-one-spoke-out RMS error of the table
+    radius_inner_px: float = float("nan")  # radii the spokes were measured between
+    radius_outer_px: float = float("nan")
 
     def hue_to_angle(self, hue: Union[float, np.ndarray]) -> Union[float, np.ndarray]:
         """Convert raw hue value(s) to angle(s) in degrees.
@@ -232,9 +383,11 @@ class RadialCalibrationResult:
         Returns:
             Angle(s) in degrees [0, 180)
         """
-        # Apply hue offset to unwrap
         hue_shifted = (np.asarray(hue) - self.hue_offset) % 1.0
-        angle = self.inv_slope * hue_shifted + self.inv_intercept
+        if self.lut_angle is not None:
+            angle = _table_hue_to_angle(hue_shifted, self.lut_angle)
+        else:
+            angle = self.inv_slope * hue_shifted + self.inv_intercept
         return np.mod(angle, 180.0)
 
     def angle_to_hue(self, angle: Union[float, np.ndarray]) -> Union[float, np.ndarray]:
@@ -246,10 +399,11 @@ class RadialCalibrationResult:
         Returns:
             Raw hue value(s) in range [0, 1]
         """
-        # Compute shifted hue, then reverse the offset
-        hue_shifted = self.slope * np.asarray(angle) + self.intercept
-        hue_raw = (hue_shifted + self.hue_offset) % 1.0
-        return hue_raw
+        if self.lut_angle is not None:
+            hue_shifted = _table_angle_to_hue(angle, self.lut_angle)
+        else:
+            hue_shifted = self.slope * np.asarray(angle) + self.intercept
+        return (hue_shifted + self.hue_offset) % 1.0
 
     def save(self, path: Union[str, Path]) -> None:
         """Save calibration to NPZ file."""
@@ -263,7 +417,10 @@ class RadialCalibrationResult:
             hue_offset=self.hue_offset,
             angles=self.angles,
             hue_values=self.hue_values,
-            center=np.array(self.center),
+            center=np.array(self.center, dtype=float),
+            linear_rms_deg=self.linear_rms_deg,
+            lut_rms_deg=self.lut_rms_deg,
+            **({} if self.lut_angle is None else {"lut_angle": np.asarray(self.lut_angle)}),
         )
 
     @classmethod
@@ -280,7 +437,12 @@ class RadialCalibrationResult:
             angles=data["angles"],
             hue_values=data["hue_values"],
             samples=[],
-            center=tuple(data["center"]),
+            center=tuple(float(v) for v in data["center"]),
+            lut_angle=data["lut_angle"] if "lut_angle" in data.files else None,
+            linear_rms_deg=(
+                float(data["linear_rms_deg"]) if "linear_rms_deg" in data.files else float("nan")
+            ),
+            lut_rms_deg=float(data["lut_rms_deg"]) if "lut_rms_deg" in data.files else float("nan"),
         )
 
     def check_quality(
@@ -329,7 +491,7 @@ class RadialCalibrationResult:
         """Create and save a calibration visualization plot.
 
         Creates a 2x2 plot showing:
-        - Original image with center crosshair and radial sampling lines
+        - The pattern with the hub and each spoke's measured axis
         - Foreground mask (B&W threshold visualization)
         - Color-coded scatter plot with regression line and hue colorbar
         - Calibration info text with optional extra metadata
@@ -366,20 +528,28 @@ class RadialCalibrationResult:
         else:
             img_uint8 = image
 
-        # --- Plot 1: Original image with center crosshair and sampling lines ---
+        # --- Plot 1: the pattern, zoomed, with each spoke's measured axis ---
         ax1 = axes[0, 0]
         ax1.imshow(img_uint8)
         cy, cx = self.center
-        ax1.plot(cx, cy, "w+", markersize=20, markeredgewidth=3)
+        r_in = (
+            self.radius_inner_px if np.isfinite(self.radius_inner_px) else calibrator.radius_inner
+        )
+        r_out = (
+            self.radius_outer_px if np.isfinite(self.radius_outer_px) else calibrator.radius_outer
+        )
+        ax1.plot(cx, cy, "w+", markersize=12, markeredgewidth=1.5)
         for sample in self.samples:
-            angle_rad = np.radians(sample.angle)
-            x_inner = cx + calibrator.radius_inner * np.cos(angle_rad)
-            y_inner = cy - calibrator.radius_inner * np.sin(angle_rad)
-            x_outer = cx + calibrator.radius_outer * np.cos(angle_rad)
-            y_outer = cy - calibrator.radius_outer * np.sin(angle_rad)
-            ax1.plot([x_inner, x_outer], [y_inner, y_outer], "w-", alpha=0.5, linewidth=1)
-        rot_text = f", rot={self.rotation:.1f} deg" if self.rotation != 0 else ""
-        ax1.set_title(f"Radial Sampling ({len(self.samples)} spokes{rot_text})")
+            t = np.radians(sample.angle)
+            for side in (1.0, -1.0):
+                xs = cx + side * np.array([r_in, r_out]) * np.cos(t)
+                ys = cy - side * np.array([r_in, r_out]) * np.sin(t)
+                ax1.plot(xs, ys, "-", color="white", linewidth=1.6)
+                ax1.plot(xs, ys, "-", color="black", linewidth=0.6)
+        span = 1.25 * r_out
+        ax1.set_xlim(cx - span, cx + span)
+        ax1.set_ylim(cy + span, cy - span)
+        ax1.set_title(f"Spoke axes ({len(self.samples)} spokes, hub y={cy:.1f}, x={cx:.1f})")
         ax1.axis("off")
 
         # --- Plot 2: Foreground mask ---
@@ -401,19 +571,14 @@ class RadialCalibrationResult:
         raw_hue_values = np.array([s.hue_mean for s in self.samples])
 
         # Check for saturation warnings
-        saturated_angles = set()
-        if self.warnings:
-            for warning in self.warnings:
-                if "SATURATION" in warning.upper():
-                    for sample in self.samples:
-                        saturated_angles.add(sample.angle)
-
         for i, (shifted_hue, angle) in enumerate(zip(self.hue_values, self.angles)):
             raw_hue = raw_hue_values[i]
             hsv_color = np.array([[[raw_hue, 1.0, 1.0]]])
             rgb_color = mcolors_local.hsv_to_rgb(hsv_color)[0, 0]
-            marker = "X" if self.samples[i].angle in saturated_angles else "o"
-            edge_color = "red" if self.samples[i].angle in saturated_angles else "black"
+            # X: this spoke's hue had to include clipped pixels
+            clipped = self.samples[i].hue_from_clipped
+            marker = "X" if clipped else "o"
+            edge_color = "red" if clipped else "black"
             ax3.scatter(
                 shifted_hue,
                 angle,
@@ -425,17 +590,36 @@ class RadialCalibrationResult:
                 zorder=5,
             )
 
-        # Regression line
         hue_line = np.linspace(0, 1, 100)
         predicted_angles = self.inv_slope * hue_line + self.inv_intercept
-        ax3.plot(hue_line, predicted_angles, "r-", linewidth=2, label=f"R^2={self.r_squared:.4f}")
+        ax3.plot(
+            hue_line,
+            predicted_angles,
+            "--",
+            color="gray",
+            linewidth=1.5,
+            label=f"straight line (RMS {self.linear_rms_deg:.1f} deg, R^2={self.r_squared:.4f})",
+        )
+        curve = predicted_angles
+        if self.lut_angle is not None:
+            grid = np.linspace(0, 1, len(self.lut_angle))
+            curve = self.lut_angle
+            ax3.plot(
+                grid,
+                self.lut_angle,
+                "r-",
+                linewidth=2,
+                label=f"hue-to-angle table (used; est. error {self.lut_rms_deg:.1f} deg)",
+            )
         ax3.set_xlabel("Shifted Hue Value")
         ax3.set_ylabel("Angle (degrees)")
         ax3.set_title("Hue to Angle Calibration")
-        ax3.legend(loc="best")
+        ax3.legend(loc="best", fontsize=8)
         ax3.grid(True, alpha=0.3)
         ax3.set_xlim(0, 1)
-        ax3.set_ylim(0, 180)
+        low = min(float(np.min(curve)), float(np.min(self.angles)))
+        high = max(float(np.max(curve)), float(np.max(self.angles)))
+        ax3.set_ylim(low - 5, high + 5)
 
         # --- Plot 4: Calibration info text ---
         ax4 = axes[1, 1]
@@ -443,18 +627,21 @@ class RadialCalibrationResult:
         info_text = (
             f"Radial Calibration Results\n"
             f"{'=' * 35}\n\n"
-            f"R-squared: {self.r_squared:.6f}\n"
-            f"Spokes detected: {len(self.samples)}\n"
-            f"Center: y={self.center[0]}, x={self.center[1]}\n"
+            f"Spokes measured: {len(self.samples)}\n"
+            f"Hub: y={self.center[0]:.1f}, x={self.center[1]:.1f}\n"
             f"Hue offset: {self.hue_offset:.4f}\n\n"
-            f"Regression (hue -> angle):\n"
+            f"Hue -> angle: "
+            f"{'table through the spokes' if self.lut_angle is not None else 'straight line'}\n"
+            f"  table error estimate: {self.lut_rms_deg:.2f} deg RMS (leave one spoke out)\n"
+            f"  straight line error:  {self.linear_rms_deg:.2f} deg RMS, "
+            f"R-squared {self.r_squared:.6f}\n\n"
+            f"Straight line (hue -> angle):\n"
             f"  angle = {self.inv_slope:.4f} * hue + "
             f"{self.inv_intercept:.4f}\n\n"
-            f"Regression (angle -> hue):\n"
+            f"Straight line (angle -> hue):\n"
             f"  hue = {self.slope:.6f} * angle + "
             f"{self.intercept:.4f}\n\n"
-            f"Sampling: r_inner={calibrator.radius_inner}, "
-            f"r_outer={calibrator.radius_outer}\n"
+            f"Measured between r={r_in:.0f} and r={r_out:.0f} px\n"
         )
 
         if extra_info:
@@ -465,7 +652,10 @@ class RadialCalibrationResult:
         if self.warnings:
             info_text += f"\nWarnings: {len(self.warnings)}\n"
             for w in self.warnings:
-                info_text += f"  - {w}\n"
+                info_text += textwrap.fill(
+                    w, width=90, initial_indent="  - ", subsequent_indent="    "
+                )
+                info_text += "\n"
 
         info_text += "\nCalibration file saved for use in PPM analysis."
 
@@ -477,7 +667,7 @@ class RadialCalibrationResult:
             fontsize=10,
             verticalalignment="top",
             fontfamily="monospace",
-            bbox=dict(boxstyle="round", facecolor="wheat", alpha=0.5),
+            bbox={"boxstyle": "round", "facecolor": "wheat", "alpha": 0.5},
         )
 
         # Finalize layout BEFORE adding the colorbar so get_position()
@@ -503,7 +693,7 @@ class RadialCalibrator:
     spokes connect at the center.
 
     Example:
-        >>> calibrator = RadialCalibrator(n_spokes=17)
+        >>> calibrator = RadialCalibrator(n_spokes=16)
         >>> result = calibrator.calibrate("calibration_slide.tif")
         >>> print(f"R-squared: {result.r_squared:.4f}")
         >>> result.save("calibration.npz")
@@ -517,7 +707,6 @@ class RadialCalibrator:
         saturation_threshold: float = 0.2,
         value_threshold: float = 0.2,
         min_samples_per_angle: int = 5,
-        rotation_search_degrees: float = 5.0,
     ):
         """Initialize the radial calibrator.
 
@@ -525,12 +714,13 @@ class RadialCalibrator:
             n_spokes: Number of unique orientations in the sunburst (default 16).
                       This gives 17 spokes from horizontal to horizontal INCLUDING
                       both endpoints. Angles sampled at 180/n_spokes = 11.25 deg intervals.
-            radius_inner: Inner radius to start sampling (pixels from center)
-            radius_outer: Outer radius to stop sampling
+            radius_inner: Smallest radius to measure at (pixels from center). Raised to
+                30% of the pattern radius if smaller.
+            radius_outer: Largest radius to measure at. Lowered to 90% of the pattern
+                radius if larger.
             saturation_threshold: Minimum saturation to sample a pixel
             value_threshold: Minimum value (brightness) to sample a pixel
-            min_samples_per_angle: Minimum samples needed for a valid angle
-            rotation_search_degrees: Search range (+/-) in degrees to find spoke centers
+            min_samples_per_angle: Minimum pixels needed to measure a spoke's hue
         """
         self.n_spokes = n_spokes
         self.radius_inner = radius_inner
@@ -538,7 +728,6 @@ class RadialCalibrator:
         self.saturation_threshold = saturation_threshold
         self.value_threshold = value_threshold
         self.min_samples_per_angle = min_samples_per_angle
-        self.rotation_search_degrees = rotation_search_degrees
 
     def save_detection_mask(
         self,
@@ -634,7 +823,7 @@ class RadialCalibrator:
     def calibrate(
         self,
         image_path: Union[str, Path],
-        center: Optional[Tuple[int, int]] = None,
+        center: Optional[Tuple[float, float]] = None,
         debug_plot: bool = False,
         roi: Optional[Tuple[int, int, int, int]] = None,
     ) -> RadialCalibrationResult:
@@ -642,82 +831,65 @@ class RadialCalibrator:
 
         Args:
             image_path: Path to calibration slide image
-            center: Optional (y, x) center coordinates. If None, auto-detected.
+            center: Optional (y, x) starting point for the hub. It is refined from the
+                spokes either way; if None, it is auto-detected.
             debug_plot: If True, show debug visualization
             roi: Optional region of interest (y1, y2, x1, x2) to restrict search
 
         Returns:
-            RadialCalibrationResult with regression model and data
+            RadialCalibrationResult with the hue-to-angle table, the linear fit and the
+            per-spoke measurements
         """
-        # Load image (normalized to uint8)
-        image = self._load_image(image_path)
-
-        # Also load raw image for saturation checking
         raw_image = self._load_raw_image(image_path)
+        image = self._to_uint8(raw_image)
+        clip_level = _clip_level(raw_image)
+        clipped = (raw_image >= clip_level).any(axis=2)
 
-        # Convert to HSV
         hsv = color.rgb2hsv(image)
         hue = hsv[:, :, 0]
         saturation = hsv[:, :, 1]
         value = hsv[:, :, 2]
 
-        # Auto-detect center if not provided
-        if center is None:
-            center = self._find_center(saturation, value, roi, image=image)
+        warnings: List[str] = []
+        # A supplied point (an operator's click) is only a hint: the hub is taken from
+        # the spoke edges near it.
+        center = self._find_center(saturation, roi, near=center)
 
-        # Refine center by testing nearby positions and picking the one
-        # that gives the most consistent spoke hue readings
-        center = self._refine_center(hue, saturation, value, center)
+        r_in, r_out, radius_warning = self._sampling_annulus(saturation, center)
+        if radius_warning:
+            warnings.append(radius_warning)
 
-        # Sample along radial lines (finds optimal rotation to hit spoke centers)
-        samples, rotation = self._radial_sample(hue, saturation, value, center)
+        center, lines = self._locate_spokes(saturation, center, r_in, r_out)
+        samples, clip_warning = self._spoke_hues(
+            hue, saturation, value, raw_image, clipped, clip_level, center, lines, r_in, r_out
+        )
+        if clip_warning:
+            warnings.append(clip_warning)
 
         if len(samples) < 3:
             raise ValueError(
-                f"Only {len(samples)} valid angles found. Need at least 3 for regression."
+                f"Only {len(samples)} spokes could be measured. Need at least 3 for calibration."
             )
 
-        # Check for saturation and other issues
-        warnings = self._check_saturation(raw_image, samples, center, rotation)
-
-        # Fit regression
-        result = self._fit_regression(samples, center, rotation, warnings)
+        warnings.extend(self._spoke_warnings(samples))
+        result = self._fit_regression(samples, center, warnings)
+        result.radius_inner_px = float(r_in)
+        result.radius_outer_px = float(r_out)
 
         if debug_plot:
-            self._plot_debug(image, hue, samples, result, center, rotation)
+            self._plot_debug(image, hue, samples, result, center)
 
         return result
 
-    def _load_image(self, path: Union[str, Path]) -> np.ndarray:
-        """Load image from file."""
-        path = Path(path)
-
-        if not path.exists():
-            raise FileNotFoundError(f"Image not found: {path}")
-
-        try:
-            import tifffile
-
-            image = tifffile.imread(str(path))
-        except Exception:
-            image = imread(str(path))
-
-        # Handle multi-channel TIFF
-        if image.ndim == 3:
-            if image.shape[0] == 3 and image.shape[2] != 3:
-                image = np.moveaxis(image, 0, -1)
-            elif image.shape[2] == 4:
-                image = image[:, :, :3]
-        elif image.ndim == 2:
-            image = np.stack([image] * 3, axis=-1)
-
-        if image.dtype != np.uint8:
-            if image.max() <= 1.0:
-                image = (image * 255).astype(np.uint8)
-            else:
-                image = image.astype(np.uint8)
-
-        return image
+    @staticmethod
+    def _to_uint8(raw_image: np.ndarray) -> np.ndarray:
+        """Scale an RGB image of any integer or float type to uint8 for HSV conversion."""
+        if raw_image.dtype == np.uint8:
+            return raw_image
+        if np.issubdtype(raw_image.dtype, np.floating) and raw_image.max() <= 1.0:
+            return np.clip(raw_image * 255.0, 0, 255).astype(np.uint8)
+        scaled = raw_image.astype(np.float64) * (255.0 / _clip_level(raw_image))
+        return np.clip(np.round(scaled), 0, 255).astype(np.uint8)
 
     def _load_raw_image(self, path: Union[str, Path]) -> np.ndarray:
         """Load raw image without normalization for saturation checking."""
@@ -741,519 +913,406 @@ class RadialCalibrator:
 
         return image
 
-    def _check_saturation(
-        self,
-        raw_image: np.ndarray,
-        samples: List[RadialSample],
-        center: Tuple[int, int],
-        rotation: float,
-    ) -> List[str]:
-        """Check for pixel saturation and other issues along sampling lines.
-
-        Returns:
-            List of warning messages
-        """
-        warnings = []
-        cy, cx = center
-        h, w = raw_image.shape[:2]
-
-        # Determine max value based on dtype
-        if raw_image.dtype == np.uint8:
-            max_val = 255
-        elif raw_image.dtype == np.uint16:
-            max_val = 65535
-        else:
-            max_val = raw_image.max()
-
-        total_sampled = 0
-        saturated_count = 0
-        saturated_by_channel = {"R": 0, "G": 0, "B": 0}
-
-        base_angles = np.linspace(0, 180, self.n_spokes, endpoint=False)
-
-        for angle in base_angles:
-            rotated_angle = angle + rotation
-            angle_rad = np.radians(rotated_angle)
-
-            for r in range(self.radius_inner, self.radius_outer, 2):
-                x = int(cx + r * np.cos(angle_rad))
-                y = int(cy - r * np.sin(angle_rad))
-
-                if 0 <= y < h and 0 <= x < w:
-                    total_sampled += 1
-                    pixel = raw_image[y, x]
-
-                    if pixel[0] >= max_val:
-                        saturated_by_channel["R"] += 1
-                    if pixel[1] >= max_val:
-                        saturated_by_channel["G"] += 1
-                    if pixel[2] >= max_val:
-                        saturated_by_channel["B"] += 1
-
-                    if np.any(pixel >= max_val):
-                        saturated_count += 1
-
-        # Add saturation warnings
-        if saturated_count > 0:
-            pct = 100 * saturated_count / total_sampled
-            warnings.append(
-                f"SATURATION: {saturated_count}/{total_sampled} pixels ({pct:.1f}%) "
-                f"are saturated (R:{saturated_by_channel['R']}, "
-                f"G:{saturated_by_channel['G']}, B:{saturated_by_channel['B']})"
-            )
-
-        # Check for spokes with low sample count or high variance
-        expected_samples = (self.radius_outer - self.radius_inner) // 2
-        for sample in samples:
-            if sample.n_samples < expected_samples * 0.6:
-                warnings.append(
-                    f"LOW_SAMPLES: Angle {sample.angle:.1f} deg has only {sample.n_samples} "
-                    f"samples (expected ~{expected_samples}). Spoke may be faded/missing."
-                )
-            if sample.hue_std > 0.1:
-                warnings.append(
-                    f"HIGH_VARIANCE: Angle {sample.angle:.1f} deg has hue std={sample.hue_std:.3f}. "
-                    f"Measurement may be unreliable."
-                )
-
-        return warnings
-
     def _find_center(
         self,
         saturation: np.ndarray,
-        value: np.ndarray,
         roi: Optional[Tuple[int, int, int, int]] = None,
-        image: Optional[np.ndarray] = None,
-    ) -> Tuple[int, int]:
-        """Auto-detect the center of the sunburst pattern.
+        near: Optional[Tuple[float, float]] = None,
+    ) -> Tuple[float, float]:
+        """Starting estimate of the hub, from the directions of the spoke edges.
 
-        Uses mode-based background detection: finds the most common pixel color
-        (background), then identifies foreground pixels as those differing
-        significantly from the background. The sunburst is identified as the
-        leftmost large connected component.
+        Every spoke edge points at the hub. Each strong edge pixel casts votes along its
+        edge direction, and the hub is where the votes pile up. Edges that do not point
+        at a common point (the grating bars beside the sunburst, the rim) spread their
+        votes and do not form a peak. This works at any magnification; _locate_spokes
+        refines the result to a fraction of a pixel.
 
         Args:
             saturation: Saturation channel
-            value: Value channel
-            roi: Optional (y1, y2, x1, x2) to restrict search
-            image: Optional RGB image for mode-based detection (preferred)
+            roi: Optional (y1, y2, x1, x2) limiting which edges vote
+            near: Optional (y, x) hint; the peak is taken within _HUB_HINT_RADIUS_PX of it
 
         Returns:
-            (y, x) center coordinates
+            (y, x) hub estimate
         """
-        # Try mode-based detection if we have the RGB image
-        if image is not None:
-            center = self._find_center_mode_based(image, roi)
-            if center is not None:
-                return center
-
-        # Fall back to saturation-based detection
-        return self._find_center_saturation_based(saturation, value, roi)
-
-    def _find_center_mode_based(
-        self,
-        image: np.ndarray,
-        roi: Optional[Tuple[int, int, int, int]] = None,
-    ) -> Optional[Tuple[int, int]]:
-        """Find center using mode-based background detection.
-
-        Detects foreground pixels by their Euclidean distance from the
-        background color (estimated via per-channel mode). At higher
-        magnifications the individual spokes may not be connected, so a
-        morphological dilation is applied to merge nearby spoke regions
-        before selecting the largest connected component.
-
-        Args:
-            image: RGB image
-            roi: Optional region of interest
-
-        Returns:
-            (y, x) center coordinates, or None if detection fails
-        """
-        # Find background color using mode (most common pixel value per channel)
-        r_mode = stats.mode(image[:, :, 0].flatten(), keepdims=False).mode
-        g_mode = stats.mode(image[:, :, 1].flatten(), keepdims=False).mode
-        b_mode = stats.mode(image[:, :, 2].flatten(), keepdims=False).mode
-        background = np.array([r_mode, g_mode, b_mode], dtype=np.float64)
-
-        # Calculate distance from background for each pixel
-        diff = np.sqrt(np.sum((image.astype(np.float64) - background) ** 2, axis=2))
-
-        # Threshold to find non-background pixels (30 is a reasonable default)
-        foreground_threshold = 30
-        foreground = diff > foreground_threshold
-
-        # Apply ROI if provided
+        h, w = saturation.shape
+        smooth = ndimage.gaussian_filter(saturation, 1.5)
+        gx = ndimage.sobel(smooth, axis=1)
+        gy = ndimage.sobel(smooth, axis=0)
+        magnitude = np.hypot(gx, gy)
         if roi is not None:
             y1, y2, x1, x2 = roi
-            roi_mask = np.zeros_like(foreground)
-            roi_mask[y1:y2, x1:x2] = foreground[y1:y2, x1:x2]
-            foreground = roi_mask
+            limited = np.zeros_like(magnitude)
+            limited[y1:y2, x1:x2] = magnitude[y1:y2, x1:x2]
+            magnitude = limited
+        strong = magnitude > max(np.percentile(magnitude, 97), 1e-6)
+        ys, xs = np.nonzero(strong)
+        if ys.size == 0:
+            return (h / 2.0, w / 2.0)
+        if ys.size > _HUB_VOTE_EDGES:
+            pick = np.random.default_rng(0).choice(ys.size, _HUB_VOTE_EDGES, replace=False)
+            ys, xs = ys[pick], xs[pick]
+        along_x = -gy[ys, xs] / magnitude[ys, xs]
+        along_y = gx[ys, xs] / magnitude[ys, xs]
+        reach = int(0.5 * min(h, w))
+        steps = np.arange(-reach, reach + 1, 1.0)
+        votes = np.zeros((h, w))
+        for chunk in np.array_split(np.arange(ys.size), max(1, ys.size // 2000)):
+            vx = np.rint(xs[chunk, None] + steps[None, :] * along_x[chunk, None]).astype(int)
+            vy = np.rint(ys[chunk, None] + steps[None, :] * along_y[chunk, None]).astype(int)
+            inside = (vx >= 0) & (vx < w) & (vy >= 0) & (vy < h)
+            np.add.at(votes, (vy[inside], vx[inside]), 1.0)
+        votes = ndimage.gaussian_filter(votes, 3.0)
+        if near is not None:
+            hy, hx = float(near[0]), float(near[1])
+            yy, xx = np.ogrid[:h, :w]
+            votes = np.where((yy - hy) ** 2 + (xx - hx) ** 2 <= _HUB_HINT_RADIUS_PX**2, votes, -1.0)
+            if votes.max() <= 0:
+                return (hy, hx)
+        y, x = np.unravel_index(int(np.argmax(votes)), votes.shape)
+        return (float(y), float(x))
 
-        # Check if we have enough foreground
-        if np.sum(foreground) < 1000:
-            return None
-
-        # Dilate the foreground mask to merge nearby spoke regions.
-        # At higher magnifications spokes are separate connected components;
-        # dilation bridges the gaps so they form a single cluster.
-        selem = morphology.disk(10)
-        foreground_merged = ndimage.binary_dilation(foreground, structure=selem)
-
-        # Find connected components on the merged mask
-        labeled, n_labels = ndimage.label(foreground_merged)
-        if n_labels == 0:
-            return None
-
-        # Select the largest connected component (the sunburst cluster)
-        regions = measure.regionprops(labeled)
-        sunburst = max(regions, key=lambda r: r.area)
-
-        # Use the bounding box center of the largest merged region
-        y_min, x_min, y_max, x_max = sunburst.bbox
-        bbox_height = y_max - y_min
-        bbox_width = x_max - x_min
-
-        # Vertical center is the middle of the bounding box
-        center_y = (y_min + y_max) // 2
-
-        # If the region is much wider than tall, gratings may extend to the
-        # right -- the hub is at the left side of the circular portion
-        if bbox_width > bbox_height * 1.2:
-            center_x = x_min + bbox_height // 2
-        else:
-            center_x = (x_min + x_max) // 2
-
-        return (int(center_y), int(center_x))
-
-    def _find_center_saturation_based(
+    def _sampling_annulus(
         self,
         saturation: np.ndarray,
-        value: np.ndarray,
-        roi: Optional[Tuple[int, int, int, int]] = None,
-    ) -> Tuple[int, int]:
-        """Find center using saturation-based detection (fallback method).
+        center: Tuple[float, float],
+    ) -> Tuple[float, float, Optional[str]]:
+        """Choose the radii to measure between, from the size of the pattern.
 
-        Args:
-            saturation: Saturation channel
-            value: Value channel
-            roi: Optional region of interest
+        The configured radius_inner / radius_outer are kept as limits, but clamped to
+        30-90% of the pattern radius: near the hub the spokes blur into each other, and
+        past the rim the line would sample background.
 
         Returns:
-            (y, x) center coordinates
+            (inner radius px, outer radius px, warning or None)
         """
-        # Create foreground mask
-        mask = (saturation > self.saturation_threshold) & (value > self.value_threshold)
+        h, w = saturation.shape
+        cy, cx = center
+        max_r = int(min(cy, cx, h - 1 - cy, w - 1 - cx))
+        if max_r < 20:
+            return float(self.radius_inner), float(self.radius_outer), None
+        radii = np.arange(5, max_r, 1.0)
+        theta = np.radians(np.arange(0.0, 360.0, 1.0))
+        profile = _polar(saturation, center, radii, theta).mean(axis=1)
+        background = float(np.median(profile[-max(5, len(profile) // 5) :]))
+        foreground = float(np.percentile(profile, 90))
+        if foreground - background < 0.05:
+            return float(self.radius_inner), float(self.radius_outer), None
+        level = background + 0.5 * (foreground - background)
+        start = int(np.argmax(profile))
+        outside = np.nonzero(profile[start:] < level)[0]
+        if outside.size == 0:
+            return float(self.radius_inner), float(self.radius_outer), None
+        pattern_r = float(radii[start + outside[0]])
 
-        # Apply ROI if provided
-        if roi is not None:
-            y1, y2, x1, x2 = roi
-            roi_mask = np.zeros_like(mask)
-            roi_mask[y1:y2, x1:x2] = mask[y1:y2, x1:x2]
-            mask = roi_mask
-
-        # Check if we have any foreground
-        if not mask.any():
-            # Fall back to image center
-            return (saturation.shape[0] // 2, saturation.shape[1] // 4)
-
-        # Dilate to merge nearby spoke regions (same as mode-based method)
-        selem = morphology.disk(10)
-        mask_merged = ndimage.binary_dilation(mask, structure=selem)
-
-        # Label connected components on the merged mask
-        labeled, num_features = ndimage.label(mask_merged)
-
-        if num_features == 0:
-            return (saturation.shape[0] // 2, saturation.shape[1] // 4)
-
-        # Select the largest connected component (the sunburst cluster)
-        regions = measure.regionprops(labeled)
-        sunburst = max(regions, key=lambda r: r.area)
-
-        # Use bounding box center
-        y_min, x_min, y_max, x_max = sunburst.bbox
-        bbox_height = y_max - y_min
-        bbox_width = x_max - x_min
-
-        # Center y is the middle of the vertical extent
-        center_y = (y_min + y_max) // 2
-
-        # Center x: if width >> height, gratings are included on the right
-        if bbox_width > bbox_height * 1.2:
-            center_x = x_min + bbox_height // 2
-        else:
-            center_x = (x_min + x_max) // 2
-
-        return (int(center_y), int(center_x))
-
-    def _refine_center(
-        self,
-        hue: np.ndarray,
-        saturation: np.ndarray,
-        value: np.ndarray,
-        initial_center: Tuple[int, int],
-        search_radius: int = 6,
-        step: int = 2,
-    ) -> Tuple[int, int]:
-        """Refine center position by testing nearby candidates.
-
-        Tests a grid of center positions around the initial estimate,
-        running the full radial sampling and regression for each candidate.
-        Selects the center that produces the highest R-squared.
-
-        The search grid is small (default +/- 6 pixels, step 2) since
-        the initial center from auto-detection is usually close. Each
-        candidate runs the full sampling pipeline including per-spoke
-        local refinement, so results are reliable.
-
-        Args:
-            hue: Hue channel (0-1)
-            saturation: Saturation channel
-            value: Value channel
-            initial_center: (y, x) initial center estimate
-            search_radius: Pixels to search in each direction (default 6)
-            step: Step size in pixels (default 2)
-
-        Returns:
-            (y, x) refined center coordinates
-        """
-        h, w = hue.shape
-        cy0, cx0 = initial_center
-
-        best_r_squared = -1.0
-        best_center = initial_center
-
-        for dy in range(-search_radius, search_radius + 1, step):
-            for dx in range(-search_radius, search_radius + 1, step):
-                cy = cy0 + dy
-                cx = cx0 + dx
-
-                if cy < 0 or cy >= h or cx < 0 or cx >= w:
-                    continue
-
-                # Run full sampling pipeline for this candidate center
-                samples, rotation = self._radial_sample(hue, saturation, value, (cy, cx))
-
-                if len(samples) < 3:
-                    continue
-
-                # Fit regression and score by R-squared
-                result = self._fit_regression(samples, (cy, cx), rotation)
-
-                if result.r_squared > best_r_squared:
-                    best_r_squared = result.r_squared
-                    best_center = (cy, cx)
-
-        return best_center
-
-    def _radial_sample(
-        self,
-        hue: np.ndarray,
-        saturation: np.ndarray,
-        value: np.ndarray,
-        center: Tuple[int, int],
-    ) -> Tuple[List[RadialSample], float]:
-        """Sample hue values along radial lines at spoke centers.
-
-        Two-stage alignment:
-        1. Global rotation search to roughly align sampling grid with spokes
-        2. Per-spoke local refinement to find each spoke's actual center
-
-        The local refinement is necessary because real sunburst patterns have
-        slight non-uniformities in spoke spacing. A global rotation that works
-        well on average can still miss individual spokes by 2-3 degrees, which
-        is enough to land in the gap between spokes at higher magnifications.
-
-        Args:
-            hue: Hue channel (0-1)
-            saturation: Saturation channel
-            value: Value channel
-            center: (y, x) center coordinates
-
-        Returns:
-            Tuple of (List of RadialSample objects, global rotation in degrees)
-        """
-        center_y, center_x = center
-        h, w = hue.shape
-
-        # Base angles at spoke centers (180/n_spokes spacing)
-        base_angles = np.linspace(0, 180, self.n_spokes, endpoint=False)
-        spoke_half_width = (180.0 / self.n_spokes) / 2.0
-
-        # Stage 1: Global rotation search (coarse alignment)
-        best_rotation = 0.0
-        best_total_saturation = -1
-
-        rotation_steps = np.linspace(
-            -self.rotation_search_degrees,
-            self.rotation_search_degrees,
-            21,  # Test 21 rotations within range
+        r_in = max(float(self.radius_inner), _INNER_FRACTION * pattern_r)
+        r_out = min(float(self.radius_outer), _OUTER_FRACTION * pattern_r)
+        if r_out - r_in >= 4 * _BAND_PX:
+            return r_in, r_out, None
+        r_in, r_out = _INNER_FRACTION * pattern_r, _OUTER_FRACTION * pattern_r
+        return (
+            r_in,
+            r_out,
+            f"RADII: the configured sampling radii ({self.radius_inner}-{self.radius_outer} px) "
+            f"do not fit the pattern (radius {pattern_r:.0f} px); measured between "
+            f"{r_in:.0f} and {r_out:.0f} px instead.",
         )
 
-        for rotation in rotation_steps:
-            total_saturation = 0
-            for angle in base_angles:
-                rotated_angle = angle + rotation
-                angle_rad = np.radians(rotated_angle)
+    def _locate_spokes(
+        self,
+        saturation: np.ndarray,
+        center: Tuple[float, float],
+        r_in: float,
+        r_out: float,
+    ) -> Tuple[Tuple[float, float], List[Tuple[float, float, int]]]:
+        """Find the hub and the axis of every spoke.
 
-                for r in range(self.radius_inner, self.radius_outer, 2):
-                    x = int(center_x + r * np.cos(angle_rad))
-                    y = int(center_y - r * np.sin(angle_rad))
+        Each spoke and the one opposite it lie on one line through the hub. For every
+        band of radii, the spoke's angular position is the midpoint between its two
+        half-height edges (a spoke is a flat-topped plateau, so its brightest point is
+        not a reliable center). A straight line is fitted through those midpoints from
+        both halves; its direction is the spoke's orientation, independent of where the
+        hub is assumed to be. The hub is then the point closest to all of those lines,
+        and the search repeats from there until the hub stops moving.
 
-                    if 0 <= y < h and 0 <= x < w:
-                        if value[y, x] > self.value_threshold:
-                            total_saturation += saturation[y, x]
+        Returns:
+            (hub (y, x), list of (orientation deg in [0, 180), line fit RMS px, points))
+        """
+        n = self.n_spokes
+        n_theta = int(round(360.0 / _ANGLE_STEP_DEG))
+        theta = np.radians(np.arange(n_theta) * _ANGLE_STEP_DEG)
+        period_deg = 180.0 / n
+        half_window = int(round(period_deg / _ANGLE_STEP_DEG))
+        start = (float(center[0]), float(center[1]))
+        lines: List[Tuple[float, float, int]] = []
+        # A hub error shifts a spoke's apparent angle most at small radii, so start on
+        # the outer half of the ring and use all of it once the hub has settled.
+        coarse = True
 
-            if total_saturation > best_total_saturation:
-                best_total_saturation = total_saturation
-                best_rotation = rotation
-
-        # Stage 2: Per-spoke local refinement and sampling
-        # For each spoke, search a small range around the globally rotated
-        # position to find the actual spoke center.
-        #
-        # Refinement criterion: minimum circular hue standard deviation
-        # among foreground pixels, with a minimum sample count floor.
-        # A line through the center of a spoke has consistent hue (low
-        # circular std), while a line in the gap between spokes samples
-        # dark pixels with random/noisy hue values and high circular std.
-        #
-        # The search range is limited to +/- 3 degrees to prevent jumping
-        # to an adjacent spoke. Real non-uniformities are typically <3 deg.
-        local_search_range = min(3.0, spoke_half_width)
-        expected_samples = (self.radius_outer - self.radius_inner) // 2
-        min_local_samples = max(self.min_samples_per_angle, expected_samples // 2)
-
-        samples = []
-        for angle in base_angles:
-            globally_rotated = angle + best_rotation
-
-            # Fine search around globally rotated position
-            best_local_std = float("inf")
-            best_local_angle = globally_rotated
-            best_local_hue_samples = None
-            local_steps = np.linspace(-local_search_range, local_search_range, 21)
-
-            for local_offset in local_steps:
-                test_angle = globally_rotated + local_offset
-                angle_rad = np.radians(test_angle)
-                local_hues = []
-
-                for r in range(self.radius_inner, self.radius_outer, 2):
-                    x = int(center_x + r * np.cos(angle_rad))
-                    y = int(center_y - r * np.sin(angle_rad))
-
-                    if 0 <= y < h and 0 <= x < w:
-                        if (
-                            saturation[y, x] > self.saturation_threshold
-                            and value[y, x] > self.value_threshold
-                        ):
-                            local_hues.append(hue[y, x])
-
-                # Require enough samples to get a reliable circular std
-                if len(local_hues) >= min_local_samples:
-                    local_std = _circular_hue_std(local_hues)
-                    if local_std < best_local_std:
-                        best_local_std = local_std
-                        best_local_angle = test_angle
-                        best_local_hue_samples = local_hues
-
-            # Fall back to global rotation position if no candidate met
-            # the sample count requirement
-            if best_local_hue_samples is None:
-                angle_rad = np.radians(globally_rotated)
-                fallback_hues = []
-                for r in range(self.radius_inner, self.radius_outer, 2):
-                    x = int(center_x + r * np.cos(angle_rad))
-                    y = int(center_y - r * np.sin(angle_rad))
-                    if 0 <= y < h and 0 <= x < w:
-                        if (
-                            saturation[y, x] > self.saturation_threshold
-                            and value[y, x] > self.value_threshold
-                        ):
-                            fallback_hues.append(hue[y, x])
-                if len(fallback_hues) >= self.min_samples_per_angle:
-                    best_local_hue_samples = fallback_hues
-                    best_local_angle = globally_rotated
-                    best_local_std = _circular_hue_std(fallback_hues)
-
-            if best_local_hue_samples is not None:
-                sample = RadialSample(
-                    angle=best_local_angle,
-                    hue_mean=_circular_hue_mean(best_local_hue_samples),
-                    hue_std=best_local_std,
-                    n_samples=len(best_local_hue_samples),
+        for _ in range(_MAX_CENTER_ITERATIONS):
+            cy, cx = center
+            radii = np.arange(0.5 * (r_in + r_out) if coarse else r_in, r_out, 1.0)
+            n_bands = len(radii) // _BAND_PX
+            polar = _polar(saturation, center, radii, theta)
+            # The spokes repeat 2n times around the circle; the phase of that harmonic
+            # places every spoke to within a degree or two.
+            harmonic = np.fft.rfft(polar.mean(axis=0))[2 * n]
+            first_deg = np.degrees((-np.angle(harmonic) / (2 * n)) % np.radians(2 * period_deg))
+            predicted = [
+                int(round((first_deg + k * period_deg) / _ANGLE_STEP_DEG)) % n_theta
+                for k in range(2 * n)
+            ]
+            bands = [
+                ndimage.gaussian_filter1d(
+                    polar[b * _BAND_PX : (b + 1) * _BAND_PX].mean(axis=0), 2.0, mode="wrap"
                 )
-                samples.append(sample)
+                for b in range(n_bands)
+            ]
+            band_radii = [radii[b * _BAND_PX : (b + 1) * _BAND_PX].mean() for b in range(n_bands)]
 
-        return samples, best_rotation
+            fitted = []
+            for k in range(n):
+                points = []
+                for spoke in (predicted[k], predicted[k + n]):
+                    for profile, r in zip(bands, band_radii):
+                        pos = _edge_midpoint(profile, spoke, half_window)
+                        if pos is None:
+                            continue
+                        a = np.radians(pos * _ANGLE_STEP_DEG)
+                        points.append((cx + r * np.cos(a), cy - r * np.sin(a)))
+                if len(points) < max(4, n_bands // 2):
+                    continue
+                pts = np.asarray(points)
+                mean = pts.mean(axis=0)
+                dev = pts - mean
+                _, vecs = np.linalg.eigh(dev.T @ dev)
+                direction = vecs[:, 1]
+                normal = np.array([-direction[1], direction[0]])
+                rms = float(np.sqrt(np.mean((dev @ normal) ** 2)))
+                fitted.append((mean, direction, rms, len(pts)))
+
+            if len(fitted) < 2:
+                break
+            a_mat = np.zeros((2, 2))
+            b_vec = np.zeros(2)
+            for mean, direction, _, _ in fitted:
+                proj = np.eye(2) - np.outer(direction, direction)
+                a_mat += proj
+                b_vec += proj @ mean
+            new_x, new_y = np.linalg.solve(a_mat, b_vec)
+            lines = [
+                (float(np.degrees(np.arctan2(-d[1], d[0])) % 180.0), rms, count)
+                for _, d, rms, count in fitted
+            ]
+            if np.hypot(new_x - start[1], new_y - start[0]) > r_out:
+                # Ran away from the pattern: keep the last hub that was inside it.
+                break
+            shift = float(np.hypot(new_x - cx, new_y - cy))
+            center = (float(new_y), float(new_x))
+            if coarse:
+                coarse = shift >= 1.0
+            elif shift < _CENTER_TOLERANCE_PX:
+                break
+
+        lines.sort(key=lambda line: line[0])
+        return center, lines
+
+    def _spoke_hues(
+        self,
+        hue: np.ndarray,
+        saturation: np.ndarray,
+        value: np.ndarray,
+        raw_image: np.ndarray,
+        clipped: np.ndarray,
+        clip_level: float,
+        center: Tuple[float, float],
+        lines: List[Tuple[float, float, int]],
+        r_in: float,
+        r_out: float,
+    ) -> Tuple[List[RadialSample], Optional[str]]:
+        """Read each spoke's hue from the core of the spoke, both halves.
+
+        Only pixels within +/-20% of the spoke period of the fitted axis are used, so
+        the blurred edges, where the spoke color mixes with the background, are left
+        out. A pixel with any channel at the clip level has a distorted hue; those are
+        left out too whenever the spoke has enough unclipped pixels.
+        """
+        cy, cx = center
+        h, w = hue.shape
+        pad = int(np.ceil(r_out)) + 2
+        y0, y1 = max(0, int(cy) - pad), min(h, int(cy) + pad + 1)
+        x0, x1 = max(0, int(cx) - pad), min(w, int(cx) + pad + 1)
+        yy, xx = np.mgrid[y0:y1, x0:x1]
+        dx, dy = xx - cx, yy - cy
+        r = np.hypot(dx, dy)
+        ring = (r >= r_in) & (r <= r_out)
+        foreground = (saturation[y0:y1, x0:x1] > self.saturation_threshold) & (
+            value[y0:y1, x0:x1] > self.value_threshold
+        )
+        hue_crop = hue[y0:y1, x0:x1]
+        clip_crop = clipped[y0:y1, x0:x1]
+        raw_crop = raw_image[y0:y1, x0:x1]
+        half_width = np.maximum(1.0, _CORE_FRACTION * np.radians(180.0 / self.n_spokes) * r)
+        min_unclipped = max(self.min_samples_per_angle, _MIN_UNCLIPPED_PIXELS)
+
+        samples: List[RadialSample] = []
+        core_total = 0
+        core_clipped = 0
+        by_channel = np.zeros(3, dtype=int)
+        clipped_spokes = []
+        for orientation, rms, _ in lines:
+            t = np.radians(orientation)
+            core = ring & foreground & (np.abs(dx * np.sin(t) + dy * np.cos(t)) <= half_width)
+            n_core = int(core.sum())
+            if n_core < self.min_samples_per_angle:
+                continue
+            n_clip = int((core & clip_crop).sum())
+            core_total += n_core
+            core_clipped += n_clip
+            by_channel += (raw_crop[core] >= clip_level).sum(axis=0)
+            use = core & ~clip_crop
+            from_clipped = int(use.sum()) < min_unclipped and n_clip > 0
+            if from_clipped:
+                use = core
+                clipped_spokes.append(orientation)
+            values = hue_crop[use]
+            samples.append(
+                RadialSample(
+                    angle=orientation,
+                    hue_mean=_circular_hue_mean(values),
+                    hue_std=_circular_hue_std(values),
+                    n_samples=int(values.size),
+                    n_clipped=n_clip,
+                    line_rms_px=rms,
+                    hue_from_clipped=from_clipped,
+                )
+            )
+
+        warning = None
+        if core_clipped:
+            pct = 100.0 * core_clipped / max(core_total, 1)
+            warning = (
+                f"SATURATION: {core_clipped}/{core_total} spoke pixels ({pct:.1f}%) are clipped "
+                f"(R:{by_channel[0]}, G:{by_channel[1]}, B:{by_channel[2]}). A clipped pixel "
+                "has the wrong hue, so the hues come from the unclipped pixels. Lower the "
+                "exposure until no channel clips."
+            )
+            if clipped_spokes:
+                listed = ", ".join(f"{a:.1f}" for a in clipped_spokes)
+                warning += (
+                    f" Spokes at {listed} deg had too few unclipped pixels and used clipped ones."
+                )
+        return samples, warning
+
+    def _spoke_warnings(self, samples: List[RadialSample]) -> List[str]:
+        """Flag spokes whose measurement looks unreliable."""
+        warnings = []
+        period = 180.0 / self.n_spokes
+        if len(samples) < self.n_spokes:
+            warnings.append(
+                f"MISSING_SPOKES: measured {len(samples)} of {self.n_spokes} spoke orientations."
+            )
+        angles = np.array([s.angle for s in samples])
+        # Distance of each spoke from an evenly spaced grid fitted to all of them
+        phase = np.angle(np.exp(1j * np.radians(angles) * (360.0 / period)).mean())
+        grid_offset = np.degrees(phase) * period / 360.0
+        off_grid = (angles - grid_offset + period / 2.0) % period - period / 2.0
+        # Pixels in the spoke core, clipped or not: a low count means a faint spoke
+        core = [s.n_samples if s.hue_from_clipped else s.n_samples + s.n_clipped for s in samples]
+        median_n = float(np.median(core))
+        for sample, n_core, dev in zip(samples, core, off_grid):
+            if abs(dev) > _SPACING_TOLERANCE_DEG:
+                warnings.append(
+                    f"SPOKE_SPACING: spoke at {sample.angle:.1f} deg is {dev:+.1f} deg off the "
+                    f"{period:.2f} deg spacing of the others. It may be mis-detected."
+                )
+            if sample.line_rms_px > _LINE_RMS_TOLERANCE_PX:
+                warnings.append(
+                    f"SPOKE_FIT: spoke at {sample.angle:.1f} deg is not straight "
+                    f"(RMS {sample.line_rms_px:.1f} px from its fitted axis)."
+                )
+            if n_core < 0.5 * median_n:
+                warnings.append(
+                    f"LOW_SAMPLES: spoke at {sample.angle:.1f} deg has only {n_core} "
+                    f"pixels (median {median_n:.0f}). Spoke may be faded/missing."
+                )
+            if sample.hue_std > 0.1:
+                warnings.append(
+                    f"HIGH_VARIANCE: spoke at {sample.angle:.1f} deg has hue std="
+                    f"{sample.hue_std:.3f}. Measurement may be unreliable."
+                )
+        return warnings
 
     def _fit_regression(
         self,
         samples: List[RadialSample],
-        center: Tuple[int, int],
-        rotation: float = 0.0,
-        warnings: List[str] = None,
+        center: Tuple[float, float],
+        warnings: Optional[List[str]] = None,
     ) -> RadialCalibrationResult:
-        """Fit linear regression between angles and hue values.
+        """Build the hue-to-angle table and the linear fit from the measured spokes.
 
-        Handles hue wrapping by finding the optimal offset that produces
-        the best linear fit. Since hue wraps at 1.0, data may be split
-        into two groups that need to be unwrapped for proper fitting.
+        The hue offset is placed in the widest gap between the spokes' hues, so the
+        shifted hue runs continuously across all spokes. The angles are unwrapped in that
+        hue order. Through those points:
+
+        - a straight line (slope, intercept, r_squared), kept for display colormaps;
+        - a monotone cubic (PCHIP) table, periodic over one hue cycle, which is what
+          hue_to_angle uses. The hue does not change at a constant rate with angle, so
+          the straight line alone is several degrees off between some spokes.
         """
         if warnings is None:
             warnings = []
-        angles = np.array([s.angle for s in samples])
-        hue_values_raw = np.array([s.hue_mean for s in samples])
+        raw_hues = np.array([s.hue_mean for s in samples])
+        angles_raw = np.array([s.angle for s in samples])
 
-        # Find optimal hue offset by testing multiple values
-        best_r_squared = -1
-        best_offset = 0
-        best_coeffs = None
+        order = np.argsort(raw_hues)
+        sorted_hues = raw_hues[order]
+        gaps = np.diff(np.r_[sorted_hues, sorted_hues[0] + 1.0])
+        widest = int(np.argmax(gaps))
+        hue_offset = float((sorted_hues[widest] + gaps[widest] / 2.0) % 1.0)
 
-        for offset in np.linspace(0, 1, 50, endpoint=False):
-            # Shift hue values by offset and wrap to [0, 1]
-            hue_shifted = (hue_values_raw - offset) % 1.0
+        shifted = (raw_hues - hue_offset) % 1.0
+        by_hue = np.argsort(shifted)
+        hs = shifted[by_hue]
+        angles = np.unwrap(angles_raw[by_hue], period=180.0)
+        # Unwrapping can leave the run anywhere; move it by whole half-turns to sit
+        # around 90 deg. hue_to_angle wraps to [0, 180) either way.
+        angles = angles + 180.0 * np.round((90.0 - angles.mean()) / 180.0)
 
-            # Fit: angle = m * hue + b
-            coeffs = np.polyfit(hue_shifted, angles, 1)
+        inv_slope, inv_intercept = np.polyfit(hs, angles, 1)
+        predicted = np.polyval([inv_slope, inv_intercept], hs)
+        ss_res = float(np.sum((angles - predicted) ** 2))
+        ss_tot = float(np.sum((angles - angles.mean()) ** 2))
+        r_squared = 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
+        linear_rms = float(np.sqrt(ss_res / len(angles)))
+        slope, intercept = np.polyfit(angles, hs, 1)
 
-            # Calculate R-squared
-            predicted = np.polyval(coeffs, hue_shifted)
-            ss_res = np.sum((angles - predicted) ** 2)
-            ss_tot = np.sum((angles - np.mean(angles)) ** 2)
-            r_squared = 1 - (ss_res / ss_tot) if ss_tot > 0 else 0.0
+        lut, lut_rms = _build_angle_table(hs, angles, float(np.sign(inv_slope)))
+        if lut is None:
+            warnings.append(
+                "NOT_MONOTONIC: the spoke hues do not change in one direction with angle, so "
+                "no hue-to-angle table was made; angles use the straight-line fit."
+            )
 
-            if r_squared > best_r_squared:
-                best_r_squared = r_squared
-                best_offset = offset
-                best_coeffs = coeffs
-
-        # Apply best offset
-        hue_values = (hue_values_raw - best_offset) % 1.0
-        inv_slope = best_coeffs[0]
-        inv_intercept = best_coeffs[1]
-        r_squared = best_r_squared
-
-        # Fit inverse: hue = m * angle + b (using shifted hue values)
-        inv_coeffs = np.polyfit(angles, hue_values, 1)
-        slope = inv_coeffs[0]
-        intercept = inv_coeffs[1]
+        # Report the spokes in angle order
+        by_angle = np.argsort(angles)
+        ordered_samples = [samples[by_hue[i]] for i in by_angle]
 
         return RadialCalibrationResult(
-            slope=slope,
-            intercept=intercept,
-            inv_slope=inv_slope,
-            inv_intercept=inv_intercept,
-            r_squared=r_squared,
-            hue_offset=best_offset,
-            angles=angles,
-            hue_values=hue_values,
-            samples=samples,
+            slope=float(slope),
+            intercept=float(intercept),
+            inv_slope=float(inv_slope),
+            inv_intercept=float(inv_intercept),
+            r_squared=float(r_squared),
+            hue_offset=hue_offset,
+            angles=angles[by_angle],
+            hue_values=hs[by_angle],
+            samples=ordered_samples,
             center=center,
             warnings=warnings,
-            rotation=rotation,
+            lut_angle=lut,
+            linear_rms_deg=linear_rms,
+            lut_rms_deg=lut_rms,
         )
 
     def _plot_debug(
@@ -1262,8 +1321,7 @@ class RadialCalibrator:
         hue: np.ndarray,
         samples: List[RadialSample],
         result: RadialCalibrationResult,
-        center: Tuple[int, int],
-        rotation: float = 0.0,
+        center: Tuple[float, float],
     ) -> None:
         """Create debug visualization with ROYGBIV color indicators.
 
@@ -1286,14 +1344,14 @@ class RadialCalibrator:
 
 def calibrate_radial(
     image_path: Union[str, Path],
-    n_spokes: int = 17,
+    n_spokes: int = 16,
     debug: bool = False,
 ) -> RadialCalibrationResult:
     """Convenience function for radial calibration.
 
     Args:
         image_path: Path to calibration slide image
-        n_spokes: Number of spokes in the sunburst pattern
+        n_spokes: Number of spoke orientations in the sunburst pattern
         debug: Show debug plot
 
     Returns:
