@@ -311,7 +311,10 @@
   },
   "histogram_calibration_correct_histogram": {
    "comparison": {
-    "kind": "exact"
+    "atol": 1e-15,
+    "kind": "tolerance",
+    "reason": "np.interp between the detected peaks: numpy 2.2.6 (Python 3.10 CI, 2026-11-26) and numpy 2.3.5 differ by one ulp in 36 of 256 bins, 3.3e-16 at most; the band is ten times that",
+    "rtol": 1e-14
    },
    "dtype": "float64",
    "labels": null,
@@ -336,7 +339,10 @@
   },
   "histogram_calibration_curve": {
    "comparison": {
-    "kind": "exact"
+    "atol": 1e-15,
+    "kind": "tolerance",
+    "reason": "np.interp between the detected peaks: numpy 2.2.6 (Python 3.10 CI, 2026-11-26) and numpy 2.3.5 differ by one ulp in 36 of 256 bins, 3.3e-16 at most; the band is ten times that",
+    "rtol": 1e-14
    },
    "dtype": "float64",
    "labels": null,
@@ -927,6 +933,10 @@
  "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
  "python": "3.12.3",
  "reason": "first recording from v1.5.0-4-gca8dae1: the goldens of the current main",
+ "rules_updated": {
+  "git_head": "0289c15ab9943d95bab457fe1e318998be9e905a",
+  "reason": "histogram_calibration_curve and correct_histogram at atol 1e-15 / rtol 1e-14: numpy 2.2.6 (Python 3.10 CI) differs from 2.3.5 by one ulp in np.interp"
+ },
  "seed": 20261126,
  "versions": {
   "PIL": "12.0.0",

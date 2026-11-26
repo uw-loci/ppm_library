@@ -545,6 +545,10 @@ def case_analyze_ppm_angle_rgb():
 
 _TRIG = "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds"
 _DEG = {"kind": "angle", "period": 180.0, "atol": 1e-9, "reason": _TRIG}
+_INTERP = (
+    "np.interp between the detected peaks: numpy 2.2.6 (Python 3.10 CI, 2026-11-26) and numpy 2.3.5 differ by one "
+    "ulp in 36 of 256 bins, 3.3e-16 at most; the band is ten times that"
+)
 _FIT = "hue-to-angle table and linear fit: PCHIP, lstsq (LAPACK) and sub-pixel edge finding on the phantom; the fit's own leave-one-out error is 0.13 degrees, so 1e-6 of a degree is far inside the method's precision and far outside a real change"
 
 RULES = {
@@ -563,9 +567,19 @@ RULES = {
     "hue_shift_u8_no_median": {"kind": "exact"},
     "hue_shift_from_reference": {"kind": "tolerance", "atol": 1e-9, "rtol": 1e-12, "reason": _TRIG},
     "hue_histogram": {"kind": "exact"},
-    "histogram_calibration_curve": {"kind": "exact"},
+    "histogram_calibration_curve": {
+        "kind": "tolerance",
+        "atol": 1e-15,
+        "rtol": 1e-14,
+        "reason": _INTERP,
+    },
     "histogram_calibration_peaks": {"kind": "exact"},
-    "histogram_calibration_correct_histogram": {"kind": "exact"},
+    "histogram_calibration_correct_histogram": {
+        "kind": "tolerance",
+        "atol": 1e-15,
+        "rtol": 1e-14,
+        "reason": _INTERP,
+    },
     "histogram_calibration_correct_hue_image": {"kind": "exact"},
     "radial_calibration_scalars": {"kind": "tolerance", "atol": 1e-6, "rtol": 1e-9, "reason": _FIT},
     "radial_calibration_spoke_angles": {
