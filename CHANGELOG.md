@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Golden regression checks.** `tests/goldens/` records the output of 62 public functions
+  (birefringence and sum tiles, hue correction, histogram and radial calibration, region
+  angle statistics, surface perpendicularity and PS-TACS, window alignment, `analyze_ppm`)
+  on fixed inputs from the current code, and `tests/test_goldens.py` replays every test run
+  against them with a written comparison rule per output. A refresh is a manual command
+  with a reason (`tests/goldens/README.md`).
+
 ### Fixed
 
 - **Sunburst calibration measures each spoke where it is.** `RadialCalibrator` used to

@@ -1,0 +1,939 @@
+{
+ "cases": {
+  "analyze_perpendicularity_diagnostics": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "int64",
+   "labels": [
+    "biref_valid_pixels",
+    "clipped_pixels",
+    "combined_valid_pixels",
+    "dark_excluded_pixels",
+    "hsv_valid_pixels",
+    "total_pixels",
+    "zone_pixels",
+    "n_contours",
+    "dilation_px",
+    "n_clipped_pixels"
+   ],
+   "seconds": 1.305123,
+   "sha256": "2608b745d791bf8873449e068cc1538369fc92ba6d594a39f420d492f968390d",
+   "shape": [
+    10
+   ]
+  },
+  "analyze_perpendicularity_fiber_angles": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "angle",
+    "period": 180.0,
+    "reason": "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds"
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.007354,
+   "sha256": "29d009acbba5446978ff923298e5274f3b1e87cfaab6e385b681766a3fe9b518",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "analyze_perpendicularity_summary": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "tolerance",
+    "reason": "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds",
+    "rtol": 1e-12
+   },
+   "dtype": "float64",
+   "labels": [
+    "contour_length_um",
+    "simple_mean_deviation_deg",
+    "pstacs_pct_tacs3"
+   ],
+   "seconds": 0.008059,
+   "sha256": "912953576f3c8665b3f652a487994e8c29436a7671a11c65c77474ff7d1e5dc2",
+   "shape": [
+    3
+   ]
+  },
+  "analyze_ppm_angle_rgb": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "uint8",
+   "labels": null,
+   "seconds": 0.005379,
+   "sha256": "83befd8c73b41a504fcbea71066b7ab82e2db1b38d9d56759b840b313a61563d",
+   "shape": [
+    48,
+    64,
+    3
+   ]
+  },
+  "analyze_ppm_histogram": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "int64",
+   "labels": null,
+   "seconds": 0.004291,
+   "sha256": "43db4c66021f6dba2ed779de423149d02c613c799f6e3c5c8d54090e0b8adf81",
+   "shape": [
+    18
+   ]
+  },
+  "analyze_ppm_mean_angle": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "angle",
+    "period": 180.0,
+    "reason": "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds"
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.004509,
+   "sha256": "52b8a870a5e6373aa35fff03ce1fb67c378fe47ded0227527537dea0f0acb881",
+   "shape": []
+  },
+  "analyze_ppm_std_and_count": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "tolerance",
+    "reason": "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds",
+    "rtol": 1e-12
+   },
+   "dtype": "float64",
+   "labels": [
+    "std_angle",
+    "n_valid_pixels"
+   ],
+   "seconds": 0.004754,
+   "sha256": "cbb2aed832eb03c7487a318c8697756b9e483686c90240c182bd553bab247889",
+   "shape": [
+    2
+   ]
+  },
+  "angles_from_rgb": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "angle",
+    "period": 180.0,
+    "reason": "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds"
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.002369,
+   "sha256": "29d009acbba5446978ff923298e5274f3b1e87cfaab6e385b681766a3fe9b518",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "angles_from_rgb_counts": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "int64",
+   "labels": [
+    "n_valid",
+    "n_clipped",
+    "n_dark_excluded"
+   ],
+   "seconds": 0.002356,
+   "sha256": "842b6d528042be3dd2d269f55e4f99288c6e78de8b9ca23e97116d11f3a16142",
+   "shape": [
+    3
+   ]
+  },
+  "angles_from_rgb_valid_mask": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "bool",
+   "labels": null,
+   "seconds": 0.002496,
+   "sha256": "f11a7c8e06458a61b9210dc3f8239adc18ef784fcfbac0fd7b13f403473ddb9d",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "birefringence_tile_roundtrip": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "uint16",
+   "labels": null,
+   "seconds": 0.003977,
+   "sha256": "1d003b6910696c51135add0b51366d330f11952302c78f72ab28ce7f3f4b5484",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "border_zone_distance": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.001231,
+   "sha256": "3a947153f03f0f89fc0c75c96ddc0de6530c2311b9e23bb9ab8ad061ec00adc0",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "border_zone_inside": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "bool",
+   "labels": null,
+   "seconds": 0.001282,
+   "sha256": "dd2e826fd255fc8b870736a26dab3fc9f7ccb713f7f2f2a4126b8081ef439842",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "border_zone_outside": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "bool",
+   "labels": null,
+   "seconds": 0.000854,
+   "sha256": "0e9ebcdcff5df4c0c74f11f52b59bd7f3ca2d9fbe2ef8720c27b8af7a0471c4c",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "boundary_contour": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.000989,
+   "sha256": "bd3f4bba35093da6ece5df701f75f9206eeec8020b653ad4170f58dff42a2fd3",
+   "shape": [
+    105,
+    2
+   ]
+  },
+  "brightness_correction_u8": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "uint8",
+   "labels": null,
+   "seconds": 0.001655,
+   "sha256": "99f6942f0e2ec16b00a673610ca9e04ba44400ea4c9b31766caa036f6546f918",
+   "shape": [
+    48,
+    64,
+    3
+   ]
+  },
+  "contour_normals": {
+   "comparison": {
+    "atol": 1e-12,
+    "kind": "tolerance",
+    "reason": "unit normals: sqrt and division after np.gradient; one or two roundings",
+    "rtol": 1e-12
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.001403,
+   "sha256": "8d4cf4e08657fcd1c7224f8c830fd18b47950d74cbcb1f596f70e885db093277",
+   "shape": [
+    105,
+    2
+   ]
+  },
+  "downsample_half": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "uint16",
+   "labels": null,
+   "seconds": 0.000808,
+   "sha256": "90f0695f3ed33187c34c014688fd0661425690a79e330ecab4d2a69ca734658d",
+   "shape": [
+    24,
+    32
+   ]
+  },
+  "extended_tacs_class": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "int64",
+   "labels": null,
+   "seconds": 0.005832,
+   "sha256": "7da5f9bd1a3a88f7354ae352a85443f3d9e962a67aa2157647028dfbc46016e1",
+   "shape": [
+    105
+   ]
+  },
+  "filter_angles_by_range": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "bool",
+   "labels": null,
+   "seconds": 0.003465,
+   "sha256": "8017ab5491a7479a3b18038bfbd1b7b9816b80b00e525c9935b29ca40c440a3f",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "filter_angles_by_range_counts": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "float64",
+   "labels": [
+    "n_in_range",
+    "n_valid",
+    "fraction_in_range"
+   ],
+   "seconds": 0.002538,
+   "sha256": "037d9e6e655e8771a3a0166d91e615228715a5ecc8fac528f71762ccd7be0f57",
+   "shape": [
+    3
+   ]
+  },
+  "histogram_calibration_correct_histogram": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.001192,
+   "sha256": "7aa2abe74462d8a7063650a5093f502d24d7c6194af2ff14e6e9c5e01d065109",
+   "shape": [
+    256
+   ]
+  },
+  "histogram_calibration_correct_hue_image": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "uint8",
+   "labels": null,
+   "seconds": 0.00336,
+   "sha256": "5c2153fadd4bfb2ebad5e2209a47929ae063304a635aa1e4bea160237febbac3",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "histogram_calibration_curve": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.000902,
+   "sha256": "2b0276356b83289791066c37d533c33e1cf7815fb490857f9b838987db5e61ce",
+   "shape": [
+    256
+   ]
+  },
+  "histogram_calibration_peaks": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "int64",
+   "labels": null,
+   "seconds": 0.00099,
+   "sha256": "f7d453f5da91ea7ddb1d6efc401308e633fce392fabd22bd487c437c3f3e7bb3",
+   "shape": [
+    18
+   ]
+  },
+  "hue_histogram": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.00187,
+   "sha256": "ceb1ba82da381a45d4b4cdd2cfdc4313fe95d4ce1b68eadc55ea57e1388960e2",
+   "shape": [
+    256
+   ]
+  },
+  "hue_shift_from_reference": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "tolerance",
+    "reason": "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds",
+    "rtol": 1e-12
+   },
+   "dtype": "float64",
+   "labels": [
+    "shift_deg",
+    "measured_hue"
+   ],
+   "seconds": 0.001797,
+   "sha256": "d8c613de54b0701aea32a35288ba605bbb191c37a37b8345cc5722e2bee67254",
+   "shape": [
+    2
+   ]
+  },
+  "hue_shift_u8": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "uint8",
+   "labels": null,
+   "seconds": 0.002379,
+   "sha256": "6affb3150243a41455ab57e14126c45c2c9758ccaf61ca4c5ebb1e8864c3c36b",
+   "shape": [
+    48,
+    64,
+    3
+   ]
+  },
+  "hue_shift_u8_no_median": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "uint8",
+   "labels": null,
+   "seconds": 0.002256,
+   "sha256": "6ad898a7270b3258b6f550ab2bf3eb22670db4da089f5d43aa31333e92254ebf",
+   "shape": [
+    48,
+    64,
+    3
+   ]
+  },
+  "masked_angles_combined_mask": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "bool",
+   "labels": null,
+   "seconds": 0.002603,
+   "sha256": "5f64d805e833f36a6ea8c03ac886072be820ba4c4c90e737977e72a82a436906",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "ppm_angle_difference_u8": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "uint16",
+   "labels": null,
+   "seconds": 0.001105,
+   "sha256": "1d003b6910696c51135add0b51366d330f11952302c78f72ab28ce7f3f4b5484",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "ppm_angle_difference_u8_min_intensity": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "uint16",
+   "labels": null,
+   "seconds": 0.00135,
+   "sha256": "1ffce9e3300cab3abb0091fb7d06547c10d5b77184641ca51abaca30851b14f8",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "ppm_angle_sum_u16": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "float32",
+   "labels": null,
+   "seconds": 0.001252,
+   "sha256": "be6cd8c0b78b2b93a25a1691fe7da6b769f8db6d2b2aa211f710d2f50bcb64a0",
+   "shape": [
+    48,
+    64,
+    3
+   ]
+  },
+  "ppm_angle_sum_u8": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "float32",
+   "labels": null,
+   "seconds": 0.00111,
+   "sha256": "50432cfe9416dc7b528be986d8e9f1254ba68c4bc7091235dd718ccd4df5e6cf",
+   "shape": [
+    48,
+    64,
+    3
+   ]
+  },
+  "ppm_normalized_difference_abs_u16": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "uint16",
+   "labels": null,
+   "seconds": 0.001329,
+   "sha256": "889a9075dd489174c9df951ad438d5b2ab2f511f51f9f5be5931bd88dab38443",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "ppm_normalized_difference_abs_u8": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "uint16",
+   "labels": null,
+   "seconds": 0.001422,
+   "sha256": "2fd559140c3ba1a22b390e62c9fff94e1b720472e89fd43f3b5f864769405c28",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "ppm_normalized_difference_u8": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "uint16",
+   "labels": null,
+   "seconds": 0.001251,
+   "sha256": "19b7d2711e57bbeebb444911168358b2a3ea20bb9bb6a5d245caa76339cd1d9d",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "ppm_positive_mask": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "bool",
+   "labels": null,
+   "seconds": 0.000538,
+   "sha256": "736f1e680c9b173d19afbcef3094d670b3b73e0916fe5d753b0701955b95ceab",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "pyramid_downsamples": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "int64",
+   "labels": null,
+   "seconds": 0.000377,
+   "sha256": "a48180b631148c3bd84f82ffcfbb5dfffa330e82e3d3166dc017e989ce33aa25",
+   "shape": [
+    4
+   ]
+  },
+  "radial_calibration_angle_to_hue": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "angle",
+    "period": 1.0,
+    "reason": "hue-to-angle table and linear fit: PCHIP, lstsq (LAPACK) and sub-pixel edge finding on the phantom; the fit's own leave-one-out error is 0.13 degrees, so 1e-6 of a degree is far inside the method's precision and far outside a real change"
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.398939,
+   "sha256": "046f2f2e7d60c30c351a88ecc7d3190ee68a354c735dc5e74b56b824e562278b",
+   "shape": [
+    37
+   ]
+  },
+  "radial_calibration_hue_to_angle": {
+   "comparison": {
+    "atol": 1e-06,
+    "kind": "angle",
+    "period": 180.0,
+    "reason": "hue-to-angle table and linear fit: PCHIP, lstsq (LAPACK) and sub-pixel edge finding on the phantom; the fit's own leave-one-out error is 0.13 degrees, so 1e-6 of a degree is far inside the method's precision and far outside a real change"
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.364047,
+   "sha256": "7733c514c7b8b84fd18c3fffedf5e820267c9e54f734c8789df7f0b103ea8876",
+   "shape": [
+    181
+   ]
+  },
+  "radial_calibration_lut_angle": {
+   "comparison": {
+    "atol": 1e-06,
+    "kind": "tolerance",
+    "reason": "hue-to-angle table and linear fit: PCHIP, lstsq (LAPACK) and sub-pixel edge finding on the phantom; the fit's own leave-one-out error is 0.13 degrees, so 1e-6 of a degree is far inside the method's precision and far outside a real change",
+    "rtol": 1e-09
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.361971,
+   "sha256": "e49c82a4f512728c599326a2949606d7a2ce8ca516cfa5e364c6f5f6b1bb85e5",
+   "shape": [
+    1025
+   ]
+  },
+  "radial_calibration_scalars": {
+   "comparison": {
+    "atol": 1e-06,
+    "kind": "tolerance",
+    "reason": "hue-to-angle table and linear fit: PCHIP, lstsq (LAPACK) and sub-pixel edge finding on the phantom; the fit's own leave-one-out error is 0.13 degrees, so 1e-6 of a degree is far inside the method's precision and far outside a real change",
+    "rtol": 1e-09
+   },
+   "dtype": "float64",
+   "labels": [
+    "slope",
+    "intercept",
+    "inv_slope",
+    "inv_intercept",
+    "r_squared",
+    "hue_offset",
+    "center_y",
+    "center_x",
+    "linear_rms_deg",
+    "lut_rms_deg",
+    "radius_inner_px",
+    "radius_outer_px"
+   ],
+   "seconds": 0.361128,
+   "sha256": "5634d1f08b4068fbcc2ba34c129f8ba6bb38d63a7122b26b6265c8c59f49a404",
+   "shape": [
+    12
+   ]
+  },
+  "radial_calibration_spoke_angles": {
+   "comparison": {
+    "atol": 1e-06,
+    "kind": "angle",
+    "period": 180.0,
+    "reason": "hue-to-angle table and linear fit: PCHIP, lstsq (LAPACK) and sub-pixel edge finding on the phantom; the fit's own leave-one-out error is 0.13 degrees, so 1e-6 of a degree is far inside the method's precision and far outside a real change"
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.359643,
+   "sha256": "41e86a49370e9caa4aad154a38c2cd4d3cb3bb2a80c7a7c46160008fc6ca61b4",
+   "shape": [
+    16
+   ]
+  },
+  "radial_calibration_spoke_hues": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "tolerance",
+    "reason": "hue-to-angle table and linear fit: PCHIP, lstsq (LAPACK) and sub-pixel edge finding on the phantom; the fit's own leave-one-out error is 0.13 degrees, so 1e-6 of a degree is far inside the method's precision and far outside a real change",
+    "rtol": 1e-09
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.361045,
+   "sha256": "cf59a636b47b324a51c1a0e51b846b17371891c105902e682478ce8ad36e1597",
+   "shape": [
+    16
+   ]
+  },
+  "rasterize_geojson": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "bool",
+   "labels": null,
+   "seconds": 0.002641,
+   "sha256": "2670ceb3b7c9bb3c0b34153bcb3888a690ab353c021f00582563461e27e33bf4",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "region_circular_mean": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "angle",
+    "period": 180.0,
+    "reason": "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds"
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.003259,
+   "sha256": "d08a1c2dda81c1c021d9744a2c2befc07de7c935ec16f4a9ed7a04b6f64c2d07",
+   "shape": []
+  },
+  "region_histogram_counts": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "int64",
+   "labels": null,
+   "seconds": 0.002868,
+   "sha256": "bc99bf26f096309e27fca4fc5f92bc819a90c1c22927803afb55fed0773c45f7",
+   "shape": [
+    18
+   ]
+  },
+  "region_stats": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "tolerance",
+    "reason": "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds",
+    "rtol": 1e-12
+   },
+   "dtype": "float64",
+   "labels": [
+    "circular_std",
+    "resultant_length",
+    "n_pixels",
+    "arithmetic_mean",
+    "arithmetic_std"
+   ],
+   "seconds": 0.002842,
+   "sha256": "d1451438f650a1383d7253cf49f01f08a9ced7ed056564e4c02fbf5aaf10bc79",
+   "shape": [
+    5
+   ]
+  },
+  "saved_calibration_hue_to_angle": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "angle",
+    "period": 180.0,
+    "reason": "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds"
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.000962,
+   "sha256": "264b692e01d1e47d948bbbc99a6a196c09bf53bb4d3e36a0a18730efcb8cbd58",
+   "shape": [
+    181
+   ]
+  },
+  "simple_perpendicularity_deviation": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "tolerance",
+    "reason": "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds",
+    "rtol": 0.0
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.001524,
+   "sha256": "d0f453114efd21a747602dc9a159fabfb66c44556387476c06df905ff2156af9",
+   "shape": [
+    48,
+    64
+   ]
+  },
+  "simple_perpendicularity_summary": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "tolerance",
+    "reason": "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds",
+    "rtol": 1e-12
+   },
+   "dtype": "float64",
+   "labels": [
+    "mean_deviation_deg",
+    "std_deviation_deg",
+    "n_valid_pixels",
+    "oblique_count",
+    "parallel_count",
+    "pct_oblique",
+    "pct_parallel",
+    "pct_perpendicular",
+    "perpendicular_count"
+   ],
+   "seconds": 0.001514,
+   "sha256": "4ff0fd6ed230a391ab5d9c371c74142251c371ad6792478ba13116d7ec2711a4",
+   "shape": [
+    9
+   ]
+  },
+  "subtraction_image_u8": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "float32",
+   "labels": null,
+   "seconds": 0.001357,
+   "sha256": "96aff87d050f3cf8a8b7f153cbbbb6d2ef6669df2f5c6c21002bf5e9100885a4",
+   "shape": [
+    48,
+    64,
+    3
+   ]
+  },
+  "sum_tile_roundtrip": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "uint8",
+   "labels": null,
+   "seconds": 0.002584,
+   "sha256": "13a3f6c51981dfaf1d9a06c62b23b22ec20d373a8eea0a4ef374aa1ed31d7cc6",
+   "shape": [
+    48,
+    64,
+    3
+   ]
+  },
+  "tacs_class": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "int64",
+   "labels": null,
+   "seconds": 0.005364,
+   "sha256": "7da5f9bd1a3a88f7354ae352a85443f3d9e962a67aa2157647028dfbc46016e1",
+   "shape": [
+    105
+   ]
+  },
+  "tacs_scores_raw": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "tolerance",
+    "reason": "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds; Gaussian distance weights (exp) summed per contour point",
+    "rtol": 1e-12
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.005302,
+   "sha256": "5e6a20ee50176ff698039e05e3b7f0d4ad9661dc699eecd554bc74e9fff441c6",
+   "shape": [
+    105
+   ]
+  },
+  "tacs_scores_smoothed": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "tolerance",
+    "reason": "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds; Gaussian distance weights (exp) summed per contour point",
+    "rtol": 1e-12
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.005391,
+   "sha256": "f7fe87d2523ad7e5b865ef116ccf8dbb2898a3620534833eac9a3f170d92f32e",
+   "shape": [
+    105
+   ]
+  },
+  "tacs_summary": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "tolerance",
+    "reason": "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds",
+    "rtol": 1e-12
+   },
+   "dtype": "float64",
+   "labels": [
+    "pct_tacs2",
+    "pct_tacs3",
+    "n_tacs3_clusters",
+    "contour_length_px"
+   ],
+   "seconds": 0.005066,
+   "sha256": "9a6749e1dbc8aa3bdd4d5edd623aa6895957aa74a0f95958c16c2ea411b4142d",
+   "shape": [
+    4
+   ]
+  },
+  "window_alignment_centers": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.00225,
+   "sha256": "66762175d11a64d225298d8f406fae6dd4e2a331c9e5fe9f58152bf5a6d18c37",
+   "shape": [
+    11,
+    15,
+    2
+   ]
+  },
+  "window_alignment_counts": {
+   "comparison": {
+    "kind": "exact"
+   },
+   "dtype": "int64",
+   "labels": null,
+   "seconds": 0.002305,
+   "sha256": "a13ad93df130424572b1cef1f809da53880f71a58c5231e2acfb283fd29add7a",
+   "shape": [
+    11,
+    15
+   ]
+  },
+  "window_alignment_mean_angle": {
+   "comparison": {
+    "atol": 1e-09,
+    "kind": "angle",
+    "period": 180.0,
+    "reason": "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds"
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.002375,
+   "sha256": "6932008b1e25f6ef577c3a9044dcb69795b237d46186315a6a8145f6637f8255",
+   "shape": [
+    11,
+    15
+   ]
+  },
+  "window_alignment_order_parameter": {
+   "comparison": {
+    "atol": 1e-12,
+    "kind": "tolerance",
+    "reason": "arctan2/sin/cos and sqrt in the circular statistics: transcendental functions differ by a few ulps between libm builds",
+    "rtol": 1e-12
+   },
+   "dtype": "float64",
+   "labels": null,
+   "seconds": 0.002237,
+   "sha256": "d5ef0234d78c5af1f1575342107cb515ae58bef11f6d0e3697257e55395c4e25",
+   "shape": [
+    11,
+    15
+   ]
+  }
+ },
+ "created": "2026-11-26T22:00:18+00:00",
+ "git_dirty": false,
+ "git_head": "ca8dae154bd38907f0902e0d1f3b509d08c4d491",
+ "git_ref": "v1.5.0-4-gca8dae1",
+ "goldens_sha256": "b2187cf4a70d8e3c410ad4cd45c678fb436031ef1193bb17c161504cdd95d2c2",
+ "label": "ppm_library goldens at v1.5.0-4-gca8dae1: first recording from v1.5.0-4-gca8dae1: the goldens of the current main",
+ "library_version": "0.0.0.dev",
+ "numpy": "2.3.5",
+ "oracle": "verify-by-oracle oracle.py capture, packed by tests/goldens/refresh.py",
+ "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+ "python": "3.12.3",
+ "reason": "first recording from v1.5.0-4-gca8dae1: the goldens of the current main",
+ "seed": 20261126,
+ "versions": {
+  "PIL": "12.0.0",
+  "cv2": "5.0.0",
+  "numpy": "2.3.5",
+  "scipy": "1.17.0",
+  "skimage": "0.26.0",
+  "tifffile": "2026.1.28"
+ }
+}
