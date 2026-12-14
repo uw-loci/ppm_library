@@ -320,11 +320,34 @@ def _load_image(path: Union[str, Path]) -> np.ndarray:
         # Grayscale -> RGB
         image = np.stack([image] * 3, axis=-1)
 
-    # Ensure uint8
-    if image.dtype != np.uint8:
-        if image.max() <= 1.0:
-            image = (image * 255).astype(np.uint8)
-        else:
-            image = image.astype(np.uint8)
+    return to_uint8_rgb(image, str(path))
 
-    return image
+
+def to_uint8_rgb(image: np.ndarray, source: str = "image") -> np.ndarray:
+    """Return an image as uint8, refusing input whose 8-bit value is not defined.
+
+    Args:
+        image: uint8 array, or float array with every value in 0..1
+        source: Name of the image for the error message
+
+    Returns:
+        The same array if uint8; a float 0..1 array multiplied by 255 as uint8
+
+    Raises:
+        ValueError: for any other integer type (such as uint16), or a float
+            array with values outside 0..1
+    """
+    if image.dtype == np.uint8:
+        return image
+    if np.issubdtype(image.dtype, np.floating):
+        low, high = float(image.min()), float(image.max())
+        if low >= 0.0 and high <= 1.0:
+            return (image * 255).astype(np.uint8)
+        raise ValueError(
+            f"{source} is {image.dtype} with values {low:g} to {high:g}; "
+            "a float image must be in the range 0 to 1."
+        )
+    raise ValueError(
+        f"{source} is {image.dtype}; PPM angle analysis needs an 8-bit (uint8) RGB image. "
+        "Convert it to 8 bits with a known scaling first."
+    )

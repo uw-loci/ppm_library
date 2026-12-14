@@ -520,13 +520,7 @@ class RadialCalibrationResult:
         fig, axes = plt_local.subplots(2, 2, figsize=(14, 14))
 
         # Normalize image to uint8 for display and HSV conversion
-        if image.dtype != np.uint8:
-            if image.max() <= 1.0:
-                img_uint8 = (image * 255).astype(np.uint8)
-            else:
-                img_uint8 = image.astype(np.uint8)
-        else:
-            img_uint8 = image
+        img_uint8 = RadialCalibrator._to_uint8(image)
 
         # --- Plot 1: the pattern, zoomed, with each spoke's measured axis ---
         ax1 = axes[0, 0]
@@ -757,13 +751,7 @@ class RadialCalibrator:
         from scipy import ndimage as ndi
 
         # Normalize to uint8
-        if image.dtype != np.uint8:
-            if image.max() <= 1.0:
-                img_uint8 = (image * 255).astype(np.uint8)
-            else:
-                img_uint8 = image.astype(np.uint8)
-        else:
-            img_uint8 = image
+        img_uint8 = RadialCalibrator._to_uint8(image)
 
         hsv = skcolor.rgb2hsv(img_uint8)
         sat = hsv[:, :, 1]

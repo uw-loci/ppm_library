@@ -139,6 +139,14 @@ class TestComputeAnglesFromRgb:
 # -------------------------------------------------------------------
 
 
+class TestComputeAnglesFromRgbDtype:
+    @pytest.mark.usefixtures("_patch_load_calibration")
+    def test_uint16_is_refused_not_wrapped(self, mock_calibration):
+        rgb = np.full((16, 16, 3), 40000, dtype=np.uint16)
+        with pytest.raises(ValueError, match="uint16"):
+            compute_angles_from_rgb(rgb, mock_calibration)
+
+
 class TestComputePpmPositiveMask:
 
     def test_2d_array_thresholding(self):

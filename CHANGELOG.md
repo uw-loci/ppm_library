@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-14
+
 ### Added
 
 - **Golden regression checks.** `tests/goldens/` records the output of 62 public functions
@@ -18,6 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **16-bit and other non-8-bit images are refused instead of wrapped.** `PPMImage.load`
+  (and so `analyze_ppm`), `compute_angles_from_rgb` and the `ppm-analyze` image loader cast
+  any non-uint8 image to uint8 without scaling, so a 16-bit value of 40000 became 64 and the
+  hue and fiber angle were computed from the wrapped values with no error. They also chose
+  between "float 0..1" and "integer" by the largest pixel value, so a dark integer image was
+  multiplied by 255. These now accept uint8, or a float image with every value in 0..1, and
+  raise `ValueError` naming the dtype for anything else. Convert a 16-bit image to 8 bits
+  with a scaling you know before analysis; the library does not pick one.
+- The calibration plot and the detection-mask plot scale a 10- to 16-bit calibration image
+  the way the calibration itself does, instead of wrapping it.
 - **Sunburst calibration measures each spoke where it is.** `RadialCalibrator` used to
   sample lines from an assumed hub at angles chosen by the lowest hue spread within
   +/-3 deg. A spoke is a flat-topped band, so that search landed anywhere on the

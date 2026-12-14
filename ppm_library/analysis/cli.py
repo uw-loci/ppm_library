@@ -90,6 +90,8 @@ from pathlib import Path
 import numpy as np
 from skimage.io import imread
 
+from ppm_library.imaging.ppm_image import to_uint8_rgb
+
 
 def main():
     parser = argparse.ArgumentParser(
@@ -479,12 +481,7 @@ def _load_image(path):
     elif img.ndim == 3 and img.shape[2] == 4:
         # RGBA -> RGB
         img = img[:, :, :3]
-    if img.dtype != np.uint8:
-        if img.max() <= 1.0:
-            img = (img * 255).astype(np.uint8)
-        else:
-            img = np.clip(img, 0, 255).astype(np.uint8)
-    return img
+    return to_uint8_rgb(img, str(path))
 
 
 def _safe_float(val):

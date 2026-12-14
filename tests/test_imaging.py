@@ -227,6 +227,54 @@ class TestLoadImage:
         with pytest.raises(FileNotFoundError):
             _load_image(tmp_path / "nonexistent.tif")
 
+    def test_uint16_is_refused_not_wrapped(self, tmp_path):
+        """A 16-bit file raises an error naming the dtype instead of wrapping to 8 bits."""
+        img = np.zeros((8, 8, 3), dtype=np.uint16)
+        img[..., 0] = 40000
+        img[..., 1] = 256
+        img[..., 2] = 511
+        path = tmp_path / "u16.tif"
+        tifffile.imwrite(str(path), img, photometric="rgb")
+
+        with pytest.raises(ValueError, match="uint16"):
+            _load_image(path)
+
+    def test_dark_uint16_is_not_treated_as_float(self, tmp_path):
+        """An integer image whose largest value is 1 is not multiplied by 255."""
+        img = np.ones((8, 8, 3), dtype=np.uint16)
+        path = tmp_path / "dark16.tif"
+        tifffile.imwrite(str(path), img, photometric="rgb")
+
+        with pytest.raises(ValueError, match="uint16"):
+            _load_image(path)
+
+    def test_float_unit_range_scaled(self, tmp_path):
+        img = np.full((8, 8, 3), 0.5, dtype=np.float32)
+        path = tmp_path / "f32.tif"
+        tifffile.imwrite(str(path), img, photometric="rgb")
+
+        loaded = _load_image(path)
+        assert loaded.dtype == np.uint8
+        np.testing.assert_array_equal(loaded, 127)
+
+    def test_float_outside_unit_range_refused(self, tmp_path):
+        img = np.full((8, 8, 3), 300.5, dtype=np.float32)
+        path = tmp_path / "f32big.tif"
+        tifffile.imwrite(str(path), img, photometric="rgb")
+
+        with pytest.raises(ValueError, match="float32"):
+            _load_image(path)
+
+    def test_cli_loader_refuses_uint16(self, tmp_path):
+        from ppm_library.analysis.cli import _load_image as cli_load_image
+
+        img = np.full((8, 8, 3), 40000, dtype=np.uint16)
+        path = tmp_path / "u16cli.tif"
+        tifffile.imwrite(str(path), img, photometric="rgb")
+
+        with pytest.raises(ValueError, match="uint16"):
+            cli_load_image(path)
+
 
 # ===========================================================================
 # hue_correction tests

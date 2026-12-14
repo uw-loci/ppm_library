@@ -156,3 +156,21 @@ def test_a_12_bit_image_is_scaled_not_wrapped(tmp_path):
     assert np.abs(angle_error(measured, true_orientations())).max() < 0.2
     for sample in r.samples:
         assert abs((sample.hue_mean - true_hue(sample.angle) + 0.5) % 1.0 - 0.5) < 0.01
+
+
+def test_detection_mask_plot_scales_a_12_bit_image_instead_of_wrapping(tmp_path, monkeypatch):
+    from skimage import color as skcolor
+
+    image = np.zeros((64, 64, 3), dtype=np.uint16)
+    image[16:48, 16:48] = (4000, 300, 2000)
+    seen = {}
+    real = skcolor.rgb2hsv
+
+    def spy(rgb, *args, **kwargs):
+        seen.setdefault("rgb", np.array(rgb))
+        return real(rgb, *args, **kwargs)
+
+    monkeypatch.setattr(skcolor, "rgb2hsv", spy)
+    RadialCalibrator().save_detection_mask(image, tmp_path / "mask.png")
+
+    np.testing.assert_array_equal(seen["rgb"], RadialCalibrator._to_uint8(image))

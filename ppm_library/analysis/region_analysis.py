@@ -30,6 +30,7 @@ import numpy as np
 from skimage import color
 
 from ppm_library.calibration.radial import RadialCalibrationResult
+from ppm_library.imaging.ppm_image import to_uint8_rgb
 
 
 def load_calibration(calibration_input):
@@ -60,7 +61,8 @@ def compute_angles_from_rgb(
     linear regression to map hue values to fiber angles (0-180 degrees).
 
     Args:
-        rgb_array: RGB image as numpy array (H, W, 3), uint8
+        rgb_array: RGB image as numpy array (H, W, 3), uint8 or float 0..1;
+            other types raise ValueError
         calibration: RadialCalibrationResult or path to .npz file
         saturation_threshold: minimum HSV saturation for valid pixels (0-1)
         value_threshold: minimum HSV value/brightness for valid pixels (0-1)
@@ -86,12 +88,7 @@ def compute_angles_from_rgb(
     if rgb_array.ndim != 3 or rgb_array.shape[2] != 3:
         raise ValueError(f"Expected RGB array (H, W, 3), got shape {rgb_array.shape}")
 
-    # Ensure uint8
-    if rgb_array.dtype != np.uint8:
-        if rgb_array.max() <= 1.0:
-            rgb_array = (rgb_array * 255).astype(np.uint8)
-        else:
-            rgb_array = rgb_array.astype(np.uint8)
+    rgb_array = to_uint8_rgb(rgb_array, "rgb_array")
 
     # Convert to HSV (skimage returns float64 in range [0, 1])
     hsv = color.rgb2hsv(rgb_array)
