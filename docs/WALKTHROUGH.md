@@ -153,6 +153,8 @@ saturation = ppm_image.saturation
 value = ppm_image.value
 ```
 
+**Input format:** PPM images must be 8-bit RGB (`uint8`), or a float image with every value in the range 0 to 1. A 16-bit image (or any other integer type) raises `ValueError` naming the dtype instead of being analyzed, because the library does not choose how to scale it. Convert the image to 8 bits with a scaling you know before loading it.
+
 ### Understanding Valid Pixels
 
 PPM analysis only works on pixels with sufficient color saturation. Background pixels (gray/white/black) have low saturation and are automatically excluded.
