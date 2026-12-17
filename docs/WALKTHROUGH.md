@@ -81,6 +81,8 @@ print(f"R-squared: {calibration.r_squared:.4f}")
 calibration.save("my_calibration.npz")
 ```
 
+The calibration image must be 8-bit (`uint8`), or a float image with every value in the range 0 to 1. For a 16-bit slide, pass the white level (the full-scale value of the data): `calibrator.calibrate("sunburst_slide.tif", white_level=4095)` for 12-bit data in a 16-bit file, or `white_level=65535` for full 16-bit. An OME-TIFF that records `SignificantBits` needs no argument. Any other image without a white level raises `ValueError` naming `white_level`; the library never guesses it from the brightest pixel. When the calibration image is passed to `analyze_ppm` as an image file, use `calibration_white_level` for the same value.
+
 ### Understanding Calibration Output
 
 The calibration process:

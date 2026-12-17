@@ -88,7 +88,7 @@ from ppm_library import RadialCalibrator, PPMImage
 
 # Step 1: Create calibration from sunburst slide
 calibrator = RadialCalibrator(n_spokes=16)
-calibration = calibrator.calibrate("sunburst_slide.tif", debug_plot=True)
+calibration = calibrator.calibrate("sunburst_slide.tif", debug_plot=True)  # 16-bit slide: add white_level=4095 or 65535
 
 # Save calibration for later use
 calibration.save("my_calibration.npz")
