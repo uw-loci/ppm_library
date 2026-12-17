@@ -14,6 +14,7 @@ straight-line fit for display colormaps.
 Angles are degrees counterclockwise from image +x, with y up.
 """
 
+import logging
 import textwrap
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +25,10 @@ from scipy import ndimage
 from skimage import color
 from skimage.io import imread
 import matplotlib.colors as mcolors
+
+from ppm_library.imaging.ppm_image import resolve_white_level
+
+logger = logging.getLogger(__name__)
 
 # ROYGBIV color positions in hue space (0-1)
 # Red=0, Orange~0.08, Yellow~0.17, Green~0.33, Blue~0.58, Indigo~0.67, Violet~0.75, Red=1.0
@@ -214,21 +219,52 @@ _MIN_UNCLIPPED_PIXELS = 20
 _LUT_SIZE = 1025
 
 
-def _clip_level(raw_image: np.ndarray) -> float:
+def _clip_level(raw_image: np.ndarray, white_level: Optional[float] = None) -> float:
     """The value at which a channel of this image clips.
 
-    uint8 clips at 255. Wider integer images are assumed to hold the camera's own bit
-    depth (8, 10, 12, 14 or 16 bits), read from the largest value present.
+    Args:
+        raw_image: Image as loaded
+        white_level: Full-scale value of the image (4095 for 12-bit data in a uint16
+            array, 65535 for full uint16), or None
+
+    Returns:
+        white_level when given. Otherwise 255 for uint8, and for wider integer images
+        a bit depth (8, 10, 12, 14 or 16 bits) guessed from the largest value present,
+        with a warning.
+
+    Raises:
+        ValueError: when white_level is not a positive number or a value is above it
     """
+    if white_level is not None:
+        white = float(white_level)
+        if not np.isfinite(white) or white <= 0:
+            raise ValueError(f"white_level must be a positive number, got {white_level!r}.")
+        peak = float(raw_image.max())
+        if peak > white:
+            raise ValueError(
+                f"The image has values up to {peak:g}, above the white level {white:g}. "
+                "Give the white level the data was recorded with "
+                "(4095 for 12-bit, 65535 for 16-bit)."
+            )
+        return white
     if raw_image.dtype == np.uint8:
         return 255.0
     if np.issubdtype(raw_image.dtype, np.floating):
         return 1.0 if raw_image.max() <= 1.0 else float(raw_image.max())
     peak = int(raw_image.max())
+    guessed = float(peak)
     for bits in (8, 10, 12, 14, 16):
         if peak <= (1 << bits) - 1:
-            return float((1 << bits) - 1)
-    return float(peak)
+            guessed = float((1 << bits) - 1)
+            break
+    logger.warning(
+        "No white_level given for a %s calibration image; guessing %g from its largest "
+        "value (%d). Pass white_level (4095 for 12-bit, 65535 for 16-bit) to state it.",
+        raw_image.dtype,
+        guessed,
+        peak,
+    )
+    return guessed
 
 
 def _polar(
@@ -728,6 +764,7 @@ class RadialCalibrator:
         image: np.ndarray,
         output_path: Union[str, Path],
         dpi: int = 150,
+        white_level: Optional[float] = None,
     ) -> None:
         """Save a debug visualization of the foreground detection mask.
 
@@ -742,6 +779,7 @@ class RadialCalibrator:
             image: Original RGB image (uint8 or float)
             output_path: Path to save the mask visualization PNG
             dpi: DPI for the saved image (default 150)
+            white_level: Full-scale value of the image, or None (see calibrate)
         """
         import matplotlib
 
@@ -751,7 +789,7 @@ class RadialCalibrator:
         from scipy import ndimage as ndi
 
         # Normalize to uint8
-        img_uint8 = RadialCalibrator._to_uint8(image)
+        img_uint8 = RadialCalibrator._to_uint8(image, white_level)
 
         hsv = skcolor.rgb2hsv(img_uint8)
         sat = hsv[:, :, 1]
@@ -814,6 +852,7 @@ class RadialCalibrator:
         center: Optional[Tuple[float, float]] = None,
         debug_plot: bool = False,
         roi: Optional[Tuple[int, int, int, int]] = None,
+        white_level: Optional[float] = None,
     ) -> RadialCalibrationResult:
         """Perform radial calibration on a sunburst slide image.
 
@@ -823,14 +862,25 @@ class RadialCalibrator:
                 spokes either way; if None, it is auto-detected.
             debug_plot: If True, show debug visualization
             roi: Optional region of interest (y1, y2, x1, x2) to restrict search
+            white_level: Full-scale value of the image (4095 for 12-bit data in a
+                16-bit file, 65535 for full 16-bit). When None, the significant bits an
+                OME-TIFF records are used; failing that, 8-bit images clip at 255 and
+                the level of a wider image is guessed from its largest value, with a
+                warning.
 
         Returns:
             RadialCalibrationResult with the hue-to-angle table, the linear fit and the
             per-spoke measurements
+
+        Raises:
+            ValueError: when a pixel is above the white level
         """
         raw_image = self._load_raw_image(image_path)
-        image = self._to_uint8(raw_image)
-        clip_level = _clip_level(raw_image)
+        white_level = resolve_white_level(image_path, white_level)
+        clip_level = _clip_level(raw_image, white_level)
+        # A float image keeps its own scaling rule unless a white level is stated.
+        is_integer = np.issubdtype(raw_image.dtype, np.integer)
+        image = self._to_uint8(raw_image, clip_level if is_integer else white_level)
         clipped = (raw_image >= clip_level).any(axis=2)
 
         hsv = color.rgb2hsv(image)
@@ -870,13 +920,22 @@ class RadialCalibrator:
         return result
 
     @staticmethod
-    def _to_uint8(raw_image: np.ndarray) -> np.ndarray:
-        """Scale an RGB image of any integer or float type to uint8 for HSV conversion."""
-        if raw_image.dtype == np.uint8:
+    def _to_uint8(raw_image: np.ndarray, white_level: Optional[float] = None) -> np.ndarray:
+        """Scale an RGB image of any integer or float type to uint8 for HSV conversion.
+
+        Args:
+            raw_image: Image as loaded
+            white_level: Full-scale value of the image, or None (see _clip_level)
+        """
+        if raw_image.dtype == np.uint8 and (white_level is None or float(white_level) == 255.0):
             return raw_image
-        if np.issubdtype(raw_image.dtype, np.floating) and raw_image.max() <= 1.0:
+        if (
+            white_level is None
+            and np.issubdtype(raw_image.dtype, np.floating)
+            and raw_image.max() <= 1.0
+        ):
             return np.clip(raw_image * 255.0, 0, 255).astype(np.uint8)
-        scaled = raw_image.astype(np.float64) * (255.0 / _clip_level(raw_image))
+        scaled = raw_image.astype(np.float64) * (255.0 / _clip_level(raw_image, white_level))
         return np.clip(np.round(scaled), 0, 255).astype(np.uint8)
 
     def _load_raw_image(self, path: Union[str, Path]) -> np.ndarray:
@@ -1334,6 +1393,7 @@ def calibrate_radial(
     image_path: Union[str, Path],
     n_spokes: int = 16,
     debug: bool = False,
+    white_level: Optional[float] = None,
 ) -> RadialCalibrationResult:
     """Convenience function for radial calibration.
 
@@ -1341,9 +1401,10 @@ def calibrate_radial(
         image_path: Path to calibration slide image
         n_spokes: Number of spoke orientations in the sunburst pattern
         debug: Show debug plot
+        white_level: Full-scale value of the image, or None (see RadialCalibrator.calibrate)
 
     Returns:
         RadialCalibrationResult
     """
     calibrator = RadialCalibrator(n_spokes=n_spokes)
-    return calibrator.calibrate(image_path, debug_plot=debug)
+    return calibrator.calibrate(image_path, debug_plot=debug, white_level=white_level)

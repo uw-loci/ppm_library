@@ -5,6 +5,8 @@ Provides classes for loading PPM images and converting hue values to fiber angle
 using calibration data.
 """
 
+import logging
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Tuple, Union
@@ -12,6 +14,8 @@ from typing import Optional, Tuple, Union
 import numpy as np
 from skimage import color
 from skimage.io import imread
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -161,6 +165,7 @@ class PPMImage:
         path: Union[str, Path],
         saturation_threshold: float = 0.2,
         value_threshold: float = 0.2,
+        white_level: Optional[float] = None,
     ) -> "PPMImage":
         """Load PPM image from file.
 
@@ -168,11 +173,18 @@ class PPMImage:
             path: Path to image file (TIFF, PNG, etc.)
             saturation_threshold: Minimum saturation for valid measurements
             value_threshold: Minimum value for valid measurements
+            white_level: Full-scale value of the file's pixels (4095 for 12-bit data
+                in a 16-bit file, 65535 for full 16-bit). Needed for anything that is
+                not 8-bit or float 0..1, unless the file records its significant bits.
 
         Returns:
             PPMImage instance
+
+        Raises:
+            ValueError: for a non-8-bit image with no white level given or recorded,
+                or a pixel above the white level
         """
-        image = _load_image(path)
+        image = _load_image(path, white_level)
         return cls(image, saturation_threshold, value_threshold)
 
     @property
@@ -272,6 +284,7 @@ def load_ppm_image(
     path: Union[str, Path],
     saturation_threshold: float = 0.2,
     value_threshold: float = 0.2,
+    white_level: Optional[float] = None,
 ) -> PPMImage:
     """Convenience function to load a PPM image.
 
@@ -279,18 +292,20 @@ def load_ppm_image(
         path: Path to image file
         saturation_threshold: Minimum saturation for valid measurements
         value_threshold: Minimum value for valid measurements
+        white_level: Full-scale value of the file's pixels; see PPMImage.load
 
     Returns:
         PPMImage instance
     """
-    return PPMImage.load(path, saturation_threshold, value_threshold)
+    return PPMImage.load(path, saturation_threshold, value_threshold, white_level)
 
 
-def _load_image(path: Union[str, Path]) -> np.ndarray:
+def _load_image(path: Union[str, Path], white_level: Optional[float] = None) -> np.ndarray:
     """Load image from file, handling various formats.
 
     Args:
         path: Path to image file
+        white_level: Full-scale value of the file's pixels; see to_uint8_rgb
 
     Returns:
         RGB image as uint8 array (H, W, 3)
@@ -320,23 +335,116 @@ def _load_image(path: Union[str, Path]) -> np.ndarray:
         # Grayscale -> RGB
         image = np.stack([image] * 3, axis=-1)
 
-    return to_uint8_rgb(image, str(path))
+    return to_uint8_rgb(image, str(path), resolve_white_level(path, white_level))
 
 
-def to_uint8_rgb(image: np.ndarray, source: str = "image") -> np.ndarray:
+def recorded_white_level(path: Union[str, Path]) -> Optional[float]:
+    """Read the white level a file records about itself.
+
+    Only an OME-TIFF's Pixels SignificantBits attribute is read.
+
+    Args:
+        path: Path to image file
+
+    Returns:
+        2**SignificantBits - 1, or None when the file records nothing
+    """
+    try:
+        import tifffile
+        from xml.etree import ElementTree
+
+        with tifffile.TiffFile(str(path)) as tif:
+            ome_xml = tif.ome_metadata if tif.is_ome else None
+        if not ome_xml:
+            return None
+        for element in ElementTree.fromstring(ome_xml).iter():
+            if element.tag.rsplit("}", 1)[-1] == "Pixels":
+                bits = element.get("SignificantBits")
+                if bits is None:
+                    return None
+                bits = int(bits)
+                if bits <= 0:
+                    return None
+                return float((1 << bits) - 1)
+    except Exception as e:
+        logger.debug("No recorded significant bits read from %s: %s", path, e)
+    return None
+
+
+def resolve_white_level(
+    path: Union[str, Path], white_level: Optional[float] = None
+) -> Optional[float]:
+    """Choose the white level for a file: the given one, else the one the file records.
+
+    Args:
+        path: Path to image file
+        white_level: White level stated by the caller, or None
+
+    Returns:
+        The white level to scale by, or None when none is given and none is recorded
+    """
+    recorded = recorded_white_level(path)
+    if white_level is not None:
+        if recorded is not None and float(recorded) != float(white_level):
+            logger.warning(
+                "%s records SignificantBits=%d (white level %d) but white level %g was given; "
+                "using %g.",
+                path,
+                int(recorded + 1).bit_length() - 1,
+                int(recorded),
+                white_level,
+                white_level,
+            )
+        return white_level
+    if recorded is not None:
+        logger.info(
+            "%s records SignificantBits=%d; using white level %d.",
+            path,
+            int(recorded + 1).bit_length() - 1,
+            int(recorded),
+        )
+    return recorded
+
+
+def to_uint8_rgb(
+    image: np.ndarray, source: str = "image", white_level: Optional[float] = None
+) -> np.ndarray:
     """Return an image as uint8, refusing input whose 8-bit value is not defined.
 
     Args:
-        image: uint8 array, or float array with every value in 0..1
+        image: uint8 array, or float array with every value in 0..1; any numeric
+            array when white_level is given
         source: Name of the image for the error message
+        white_level: Full-scale value of the input (255 for 8-bit, 4095 for 12-bit
+            data in a uint16 array, 65535 for full uint16); the same quantity as
+            input_max in imaging/writer.py. The image is multiplied by
+            255 / white_level and rounded. Never taken from the pixel values.
 
     Returns:
-        The same array if uint8; a float 0..1 array multiplied by 255 as uint8
+        The same array if uint8 (and white_level is None or 255); a float 0..1 array
+        multiplied by 255 as uint8; with white_level, the scaled image as uint8
 
     Raises:
-        ValueError: for any other integer type (such as uint16), or a float
-            array with values outside 0..1
+        ValueError: without white_level, for any other integer type (such as uint16)
+            or a float array with values outside 0..1; with white_level, for a value
+            above it or below zero, or a white level that is not a positive number
     """
+    if white_level is not None:
+        white = float(white_level)
+        if not math.isfinite(white) or white <= 0:
+            raise ValueError(f"white_level must be a positive number, got {white_level!r}.")
+        if image.dtype == np.uint8 and white == 255.0:
+            return image
+        low, high = float(image.min()), float(image.max())
+        if high > white:
+            raise ValueError(
+                f"{source} has values up to {high:g}, above the white level {white:g}. "
+                "Give the white level the data was recorded with "
+                "(4095 for 12-bit, 65535 for 16-bit)."
+            )
+        if low < 0:
+            raise ValueError(f"{source} has values below zero ({low:g}).")
+        return np.rint(image.astype(np.float64) * (255.0 / white)).astype(np.uint8)
     if image.dtype == np.uint8:
         return image
     if np.issubdtype(image.dtype, np.floating):
@@ -348,6 +456,7 @@ def to_uint8_rgb(image: np.ndarray, source: str = "image") -> np.ndarray:
             "a float image must be in the range 0 to 1."
         )
     raise ValueError(
-        f"{source} is {image.dtype}; PPM angle analysis needs an 8-bit (uint8) RGB image. "
-        "Convert it to 8 bits with a known scaling first."
+        f"{source} is {image.dtype}; PPM angle analysis needs an 8-bit (uint8) RGB image, "
+        "or the white level of the data: pass white_level (--white-level on the command "
+        "line), 4095 for 12-bit data in a 16-bit file or 65535 for full 16-bit."
     )

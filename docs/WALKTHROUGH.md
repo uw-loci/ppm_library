@@ -153,7 +153,7 @@ saturation = ppm_image.saturation
 value = ppm_image.value
 ```
 
-**Input format:** PPM images must be 8-bit RGB (`uint8`), or a float image with every value in the range 0 to 1. A 16-bit image (or any other integer type) raises `ValueError` naming the dtype instead of being analyzed, because the library does not choose how to scale it. Convert the image to 8 bits with a scaling you know before loading it.
+**Input format:** PPM images must be 8-bit RGB (`uint8`), or a float image with every value in the range 0 to 1. A 16-bit image (or any other integer type) raises `ValueError` naming the dtype instead of being analyzed, because the library does not choose how to scale it. For such an image, state its white level (the full-scale value of the data): `PPMImage.load("sample.tif", white_level=4095)` for 12-bit data in a 16-bit file, `white_level=65535` for full 16-bit, or `--white-level` for `ppm-analyze`. The image is scaled by 255 / white level and then analyzed as an 8-bit image; a pixel above the white level is an error. An OME-TIFF that records `SignificantBits` needs no argument. The library never guesses the white level from the brightest pixel.
 
 ### Understanding Valid Pixels
 

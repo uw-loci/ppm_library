@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-17
+
+### Added
+
+- **A white level for images that are not 8-bit.** `PPMImage.load`, `load_ppm_image`,
+  `analyze_ppm`, `compute_angles_from_rgb`, `to_uint8_rgb` and `ppm-analyze`
+  (`--white-level`) take the full-scale value of the data: 4095 for 12-bit data in a 16-bit
+  file, 65535 for full 16-bit. The image is multiplied by 255 / white level, rounded, and
+  then analyzed exactly as an 8-bit image, so `min_rgb_intensity` and the clipped-pixel
+  exclusion keep their 8-bit meaning. A pixel above the white level raises `ValueError`; it
+  is not clipped. When an OME-TIFF records `SignificantBits`, that is used and logged; a
+  white level you pass wins, and a disagreement with the file is logged as a warning. With
+  no white level given and none recorded, a non-8-bit image is refused as before, and the
+  message now names the argument. The white level is never taken from the brightest pixel.
+  8-bit and float 0..1 results are unchanged (the recorded goldens pass untouched).
+  Checked on synthetic 12-bit and 16-bit images built from one 8-bit source (same angle map
+  within 1e-9 degrees); not yet checked on a real 16-bit PPM acquisition.
+- **`RadialCalibrator.calibrate`, `calibrate_radial` and `save_detection_mask` take
+  `white_level`** for the clip level of a calibration image, and `calibrate` reads an
+  OME-TIFF's `SignificantBits`. Without either, a wider-than-8-bit calibration image still
+  gets a bit depth guessed from its largest value, as before, but this is now logged as a
+  warning that names the argument.
+
 ## [1.6.0] - 2026-12-14
 
 ### Added

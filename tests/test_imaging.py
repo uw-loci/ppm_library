@@ -615,3 +615,201 @@ class TestHighBitDepthBirefringence:
         neg16 = _make_rgb(8, 8, r=90, g=110, b=70).astype(np.uint16) * 257
         sum_bad = TifWriterUtils.ppm_angle_sum(pos16, neg16)  # default input_max=255
         assert sum_bad.max() > 1.0
+
+
+# ===========================================================================
+# White level for non-8-bit input
+# ===========================================================================
+
+
+def _white_level_calibration():
+    from ppm_library.calibration.radial import RadialCalibrationResult
+
+    return RadialCalibrationResult(
+        slope=1.0 / 180.0,
+        intercept=0.0,
+        r_squared=1.0,
+        inv_slope=180.0,
+        inv_intercept=0.0,
+        hue_offset=0.0,
+        angles=np.linspace(0, 170, 18),
+        hue_values=np.linspace(0, 170.0 / 180.0, 18),
+        samples=[],
+        center=(256, 256),
+    )
+
+
+def _white_level_source():
+    """An 8-bit RGB image with every level 0..255 present in each channel."""
+    rng = np.random.default_rng(20261217)
+    img = rng.integers(0, 256, size=(48, 64, 3), dtype=np.uint8)
+    img[0, :, 0] = np.arange(64) * 4
+    img[1, :4] = (255, 0, 128)
+    return img
+
+
+def _scaled_from_8_bit(src, white_level):
+    """The 8-bit source expressed on a 0..white_level scale in a uint16 array."""
+    return np.rint(src.astype(np.float64) * (white_level / 255.0)).astype(np.uint16)
+
+
+def _write_ome_rgb(path, image, significant_bits):
+    tifffile.imwrite(
+        str(path),
+        image,
+        photometric="rgb",
+        ome=True,
+        metadata={"axes": "YXS", "SignificantBits": significant_bits},
+    )
+
+
+class TestWhiteLevel:
+    """A stated white level scales non-8-bit input onto the 8-bit path."""
+
+    # The scaled images round back to the 8-bit source exactly, so the angle maps are
+    # compared with a tolerance of 1e-9 degrees (floating-point noise only).
+    ANGLE_TOLERANCE_DEG = 1e-9
+
+    @pytest.mark.parametrize("white_level", [4095, 65535])
+    def test_array_gives_the_8_bit_angle_map(self, white_level):
+        from ppm_library.analysis.region_analysis import compute_angles_from_rgb
+
+        src = _white_level_source()
+        cal = _white_level_calibration()
+        expected = compute_angles_from_rgb(src, cal)
+        got = compute_angles_from_rgb(
+            _scaled_from_8_bit(src, white_level), cal, white_level=white_level
+        )
+
+        np.testing.assert_array_equal(got["valid_mask"], expected["valid_mask"])
+        assert got["n_clipped"] == expected["n_clipped"]
+        np.testing.assert_allclose(
+            got["angles"], expected["angles"], rtol=0, atol=self.ANGLE_TOLERANCE_DEG, equal_nan=True
+        )
+
+    @pytest.mark.parametrize("white_level", [4095, 65535])
+    def test_file_gives_the_8_bit_angle_map(self, tmp_path, white_level):
+        src = _white_level_source()
+        cal = _white_level_calibration()
+        path8 = tmp_path / "src8.tif"
+        tifffile.imwrite(str(path8), src, photometric="rgb")
+        path16 = tmp_path / "scaled.tif"
+        tifffile.imwrite(str(path16), _scaled_from_8_bit(src, white_level), photometric="rgb")
+
+        expected = PPMImage.load(path8).to_angle_map(cal)
+        loaded = PPMImage.load(path16, white_level=white_level)
+        got = loaded.to_angle_map(cal)
+
+        np.testing.assert_array_equal(loaded.image, src)
+        np.testing.assert_array_equal(got.valid_mask, expected.valid_mask)
+        np.testing.assert_allclose(
+            got.angles, expected.angles, rtol=0, atol=self.ANGLE_TOLERANCE_DEG, equal_nan=True
+        )
+
+    def test_refusal_without_a_white_level_names_the_argument(self, tmp_path):
+        path = tmp_path / "u16.tif"
+        tifffile.imwrite(
+            str(path), _scaled_from_8_bit(_white_level_source(), 4095), photometric="rgb"
+        )
+
+        with pytest.raises(ValueError, match="white_level"):
+            PPMImage.load(path)
+
+    def test_value_above_the_white_level_is_an_error(self, tmp_path):
+        img = _scaled_from_8_bit(_white_level_source(), 4095)
+        img[5, 5, 1] = 5000
+        path = tmp_path / "over.tif"
+        tifffile.imwrite(str(path), img, photometric="rgb")
+
+        with pytest.raises(ValueError, match="above the white level"):
+            PPMImage.load(path, white_level=4095)
+
+    def test_white_level_is_never_taken_from_the_brightest_pixel(self, tmp_path):
+        """A dim 16-bit image scaled by 65535 stays dim."""
+        img = np.full((8, 8, 3), 2570, dtype=np.uint16)
+        path = tmp_path / "dim.tif"
+        tifffile.imwrite(str(path), img, photometric="rgb")
+
+        loaded = PPMImage.load(path, white_level=65535)
+        np.testing.assert_array_equal(loaded.image, 10)
+
+    def test_8_bit_input_with_white_level_255_is_unchanged(self):
+        from ppm_library.imaging.ppm_image import to_uint8_rgb
+
+        src = _white_level_source()
+        assert to_uint8_rgb(src, "src", white_level=255) is src
+
+    def test_recorded_significant_bits_are_used(self, tmp_path, caplog):
+        src = _white_level_source()
+        path = tmp_path / "ome12.ome.tif"
+        _write_ome_rgb(path, _scaled_from_8_bit(src, 4095), 12)
+
+        with caplog.at_level("INFO", logger="ppm_library.imaging.ppm_image"):
+            loaded = PPMImage.load(path)
+
+        np.testing.assert_array_equal(loaded.image, src)
+        assert "SignificantBits=12" in caplog.text
+
+    def test_explicit_white_level_wins_over_the_recorded_one_with_a_warning(self, tmp_path, caplog):
+        src = _white_level_source()
+        path = tmp_path / "ome12_as16.ome.tif"
+        _write_ome_rgb(path, _scaled_from_8_bit(src, 65535), 12)
+
+        with caplog.at_level("WARNING", logger="ppm_library.imaging.ppm_image"):
+            loaded = PPMImage.load(path, white_level=65535)
+
+        np.testing.assert_array_equal(loaded.image, src)
+        warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+        assert len(warnings) == 1
+        assert "4095" in warnings[0].getMessage() and "65535" in warnings[0].getMessage()
+
+    def test_cli_white_level_argument(self, tmp_path, monkeypatch, capsys):
+        import contextlib
+        import json
+
+        from ppm_library.analysis import cli
+
+        src = _white_level_source()
+        cal_path = tmp_path / "cal.npz"
+        _white_level_calibration().save(cal_path)
+        path8 = tmp_path / "src8.tif"
+        tifffile.imwrite(str(path8), src, photometric="rgb")
+        path12 = tmp_path / "src12.tif"
+        tifffile.imwrite(str(path12), _scaled_from_8_bit(src, 4095), photometric="rgb")
+
+        def run(*argv):
+            monkeypatch.setattr("sys.argv", ["ppm-analyze", "--calibration", str(cal_path), *argv])
+            with contextlib.suppress(SystemExit):
+                cli.main()
+            return json.loads(capsys.readouterr().out)
+
+        expected = run("--sum", str(path8))
+        assert "error" not in expected
+        assert run("--sum", str(path12), "--white-level", "4095") == expected
+        refused = run("--sum", str(path12))
+        assert "--white-level" in refused["error"]
+
+
+class TestCalibratorWhiteLevel:
+    """The sunburst calibrator's clip level comes from a stated white level."""
+
+    def test_clip_level_uses_the_stated_white_level(self):
+        from ppm_library.calibration.radial import _clip_level
+
+        dim_16_bit = np.full((4, 4, 3), 3000, dtype=np.uint16)
+        assert _clip_level(dim_16_bit, white_level=65535) == 65535.0
+
+    def test_clip_level_refuses_a_value_above_the_white_level(self):
+        from ppm_library.calibration.radial import _clip_level
+
+        image = np.full((4, 4, 3), 5000, dtype=np.uint16)
+        with pytest.raises(ValueError, match="above the white level"):
+            _clip_level(image, white_level=4095)
+
+    def test_a_guessed_clip_level_is_logged_as_a_warning(self, caplog):
+        from ppm_library.calibration.radial import _clip_level
+
+        image = np.full((4, 4, 3), 3000, dtype=np.uint16)
+        with caplog.at_level("WARNING", logger="ppm_library.calibration.radial"):
+            assert _clip_level(image) == 4095.0
+        assert "white_level" in caplog.text

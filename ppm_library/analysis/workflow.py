@@ -7,7 +7,7 @@ calibration data and a greyscale mask to define regions of interest.
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Union
+from typing import Optional, Union
 
 import numpy as np
 from scipy import ndimage
@@ -143,6 +143,7 @@ def analyze_ppm(
     saturation_threshold: float = 0.2,
     value_threshold: float = 0.2,
     colormap: str = "hsv",
+    white_level: Optional[float] = None,
 ) -> PPMAnalysisResult:
     """Analyze a PPM image using calibration and a greyscale mask.
 
@@ -172,6 +173,10 @@ def analyze_ppm(
         value_threshold: Minimum HSV value (brightness) for valid pixels (0-1).
             Pixels below this threshold are excluded from analysis.
         colormap: Matplotlib colormap name for angle visualization (default "hsv").
+        white_level: Full-scale value of the PPM sample image's pixels (4095 for
+            12-bit data in a 16-bit file, 65535 for full 16-bit). Needed when that
+            image is not 8-bit and does not record its significant bits. It is not
+            applied to the calibration image.
 
     Returns:
         PPMAnalysisResult containing the angle map, mask, statistics,
@@ -219,6 +224,7 @@ def analyze_ppm(
         str(ppm_image_path),
         saturation_threshold=saturation_threshold,
         value_threshold=value_threshold,
+        white_level=white_level,
     )
 
     # Step 3: Create binary mask from greyscale image

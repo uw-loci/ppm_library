@@ -54,6 +54,7 @@ def compute_angles_from_rgb(
     value_threshold=0.2,
     exclude_clipped=True,
     min_rgb_intensity=100,
+    white_level=None,
 ):
     """Compute fiber orientation angles from an RGB image region.
 
@@ -62,7 +63,7 @@ def compute_angles_from_rgb(
 
     Args:
         rgb_array: RGB image as numpy array (H, W, 3), uint8 or float 0..1;
-            other types raise ValueError
+            other types raise ValueError unless white_level is given
         calibration: RadialCalibrationResult or path to .npz file
         saturation_threshold: minimum HSV saturation for valid pixels (0-1)
         value_threshold: minimum HSV value/brightness for valid pixels (0-1)
@@ -71,7 +72,11 @@ def compute_angles_from_rgb(
         min_rgb_intensity: minimum value of max(R,G,B) for a pixel to be
             included. Excludes dark absorbing tissue (e.g. hematoxylin nuclei)
             whose spurious color comes from dye absorption, not birefringence.
-            Set to 0 to disable. Default 100.
+            Set to 0 to disable. Default 100. On the 8-bit scale, after any
+            white_level scaling.
+        white_level: Full-scale value of rgb_array (4095 for 12-bit data in a
+            uint16 array, 65535 for full uint16). The array is scaled to 8 bits by
+            it; a value above it raises ValueError. None for uint8 or float 0..1.
 
     Returns:
         dict with:
@@ -88,7 +93,7 @@ def compute_angles_from_rgb(
     if rgb_array.ndim != 3 or rgb_array.shape[2] != 3:
         raise ValueError(f"Expected RGB array (H, W, 3), got shape {rgb_array.shape}")
 
-    rgb_array = to_uint8_rgb(rgb_array, "rgb_array")
+    rgb_array = to_uint8_rgb(rgb_array, "rgb_array", white_level)
 
     # Convert to HSV (skimage returns float64 in range [0, 1])
     hsv = color.rgb2hsv(rgb_array)

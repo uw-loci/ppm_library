@@ -90,7 +90,7 @@ from pathlib import Path
 import numpy as np
 from skimage.io import imread
 
-from ppm_library.imaging.ppm_image import to_uint8_rgb
+from ppm_library.imaging.ppm_image import resolve_white_level, to_uint8_rgb
 
 
 def main():
@@ -125,6 +125,13 @@ def main():
         type=int,
         default=18,
         help="Number of histogram bins (default: 18 = 10-degree bins)",
+    )
+    parser.add_argument(
+        "--white-level",
+        type=float,
+        help="Full-scale value of the sum image's pixels: 4095 for 12-bit data in a 16-bit "
+        "file, 65535 for full 16-bit. Needed for an image that is not 8-bit, unless the "
+        "file records its significant bits (OME-TIFF). Values above it are an error.",
     )
     parser.add_argument("--roi-mask", help="Path to ROI mask image (binary, same dims as sum)")
     parser.add_argument(
@@ -221,7 +228,7 @@ def run_analysis(args):
     from ppm_library.calibration.radial import RadialCalibrationResult
 
     # Load sum image
-    sum_image = _load_image(args.sum)
+    sum_image = _load_image(args.sum, args.white_level)
 
     # Load calibration
     calibration = RadialCalibrationResult.load(args.calibration)
@@ -293,7 +300,7 @@ def run_filter(args):
     )
     from ppm_library.calibration.radial import RadialCalibrationResult
 
-    sum_image = _load_image(args.sum)
+    sum_image = _load_image(args.sum, args.white_level)
     calibration = RadialCalibrationResult.load(args.calibration)
 
     angle_result = compute_angles_from_rgb(
@@ -359,7 +366,7 @@ def run_perpendicularity(args):
     if not args.pixel_size_um:
         raise ValueError("--pixel-size-um is required for perpendicularity mode")
 
-    sum_image = _load_image(args.sum)
+    sum_image = _load_image(args.sum, args.white_level)
     calibration = RadialCalibrationResult.load(args.calibration)
 
     # Load boundary mask from GeoJSON
@@ -472,8 +479,14 @@ def _load_foreground_mask(args):
     return fg > 0
 
 
-def _load_image(path):
-    """Load image, ensuring RGB uint8 output."""
+def _load_image(path, white_level=None):
+    """Load image, ensuring RGB uint8 output.
+
+    Args:
+        path: Path to image file
+        white_level: Full-scale value of the file's pixels, or None for 8-bit input
+            or a file that records its significant bits
+    """
     img = imread(str(path))
     if img.ndim == 2:
         # Grayscale -> RGB
@@ -481,7 +494,7 @@ def _load_image(path):
     elif img.ndim == 3 and img.shape[2] == 4:
         # RGBA -> RGB
         img = img[:, :, :3]
-    return to_uint8_rgb(img, str(path))
+    return to_uint8_rgb(img, str(path), resolve_white_level(path, white_level))
 
 
 def _safe_float(val):
