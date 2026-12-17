@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-17
+
+### Changed
+
+- **Behavior change: the sunburst calibrator no longer guesses the bit depth of a
+  calibration image.** `RadialCalibrator.calibrate`, `calibrate_radial`,
+  `save_detection_mask` and `RadialCalibrationResult.save_plot` used to read the clip level
+  of a wider-than-8-bit image from its brightest pixel (the smallest of 8, 10, 12, 14 or 16
+  bits that held it), so a dim 16-bit image was treated as 12-bit and its clipped pixels
+  were looked for at the wrong value. They now follow the same rule as the analysis
+  functions: an 8-bit image, or a float image with every value in 0..1, needs nothing; an
+  OME-TIFF that records `SignificantBits` is read from the file; anything else raises
+  `ValueError` naming `white_level` (4095 for 12-bit data in a 16-bit file, 65535 for full
+  16-bit). A float image with values above 1 is refused too; it used to be scaled by its
+  largest value. Callers that calibrate 16-bit images must pass `white_level`.
+  `save_plot` gains the `white_level` argument, and `analyze_ppm` gains
+  `calibration_white_level` for a calibration image given as an image file. Results for
+  8-bit calibration images are unchanged (the recorded goldens pass untouched).
+
 ## [1.7.0] - 2026-12-17
 
 ### Added

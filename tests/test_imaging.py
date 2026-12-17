@@ -806,10 +806,37 @@ class TestCalibratorWhiteLevel:
         with pytest.raises(ValueError, match="above the white level"):
             _clip_level(image, white_level=4095)
 
-    def test_a_guessed_clip_level_is_logged_as_a_warning(self, caplog):
+    def test_clip_level_is_never_guessed_from_the_brightest_pixel(self):
         from ppm_library.calibration.radial import _clip_level
 
         image = np.full((4, 4, 3), 3000, dtype=np.uint16)
-        with caplog.at_level("WARNING", logger="ppm_library.calibration.radial"):
-            assert _clip_level(image) == 4095.0
-        assert "white_level" in caplog.text
+        with pytest.raises(ValueError, match="white_level"):
+            _clip_level(image)
+
+    def test_clip_level_refuses_a_float_image_outside_0_to_1(self):
+        from ppm_library.calibration.radial import _clip_level
+
+        image = np.full((4, 4, 3), 300.5, dtype=np.float32)
+        with pytest.raises(ValueError, match="white_level"):
+            _clip_level(image)
+
+    def test_clip_level_of_8_bit_and_unit_float_needs_no_argument(self):
+        from ppm_library.calibration.radial import _clip_level
+
+        assert _clip_level(np.full((4, 4, 3), 200, dtype=np.uint8)) == 255.0
+        assert _clip_level(np.full((4, 4, 3), 0.5, dtype=np.float32)) == 1.0
+
+    def test_calibrating_a_16_bit_file_without_a_white_level_is_refused(self, tmp_path):
+        from ppm_library.calibration.radial import RadialCalibrator
+
+        path = tmp_path / "cal16.tif"
+        tifffile.imwrite(str(path), np.full((64, 64, 3), 3000, dtype=np.uint16), photometric="rgb")
+        with pytest.raises(ValueError, match="white_level"):
+            RadialCalibrator().calibrate(path)
+
+    def test_detection_mask_of_a_16_bit_array_without_a_white_level_is_refused(self, tmp_path):
+        from ppm_library.calibration.radial import RadialCalibrator
+
+        image = np.full((64, 64, 3), 3000, dtype=np.uint16)
+        with pytest.raises(ValueError, match="white_level"):
+            RadialCalibrator().save_detection_mask(image, tmp_path / "mask.png")

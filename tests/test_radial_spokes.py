@@ -151,7 +151,7 @@ def test_clipped_spokes_are_reported_and_still_measured(tmp_path):
 
 def test_a_12_bit_image_is_scaled_not_wrapped(tmp_path):
     path = make_sunburst(tmp_path / "twelve_bit.tif", scale=4095.0, dtype=np.uint16)
-    r = RadialCalibrator(n_spokes=N_ORIENTATIONS).calibrate(path)
+    r = RadialCalibrator(n_spokes=N_ORIENTATIONS).calibrate(path, white_level=4095)
     measured = np.sort(np.mod(r.angles, 180.0))
     assert np.abs(angle_error(measured, true_orientations())).max() < 0.2
     for sample in r.samples:
@@ -171,6 +171,6 @@ def test_detection_mask_plot_scales_a_12_bit_image_instead_of_wrapping(tmp_path,
         return real(rgb, *args, **kwargs)
 
     monkeypatch.setattr(skcolor, "rgb2hsv", spy)
-    RadialCalibrator().save_detection_mask(image, tmp_path / "mask.png")
+    RadialCalibrator().save_detection_mask(image, tmp_path / "mask.png", white_level=4095)
 
-    np.testing.assert_array_equal(seen["rgb"], RadialCalibrator._to_uint8(image))
+    np.testing.assert_array_equal(seen["rgb"], RadialCalibrator._to_uint8(image, 4095))

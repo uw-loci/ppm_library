@@ -144,6 +144,7 @@ def analyze_ppm(
     value_threshold: float = 0.2,
     colormap: str = "hsv",
     white_level: Optional[float] = None,
+    calibration_white_level: Optional[float] = None,
 ) -> PPMAnalysisResult:
     """Analyze a PPM image using calibration and a greyscale mask.
 
@@ -177,6 +178,8 @@ def analyze_ppm(
             12-bit data in a 16-bit file, 65535 for full 16-bit). Needed when that
             image is not 8-bit and does not record its significant bits. It is not
             applied to the calibration image.
+        calibration_white_level: The same for the calibration image, when
+            calibration_input is an image and not a .npz file.
 
     Returns:
         PPMAnalysisResult containing the angle map, mask, statistics,
@@ -217,7 +220,9 @@ def analyze_ppm(
             saturation_threshold=saturation_threshold,
             value_threshold=value_threshold,
         )
-        calibration = calibrator.calibrate(str(calibration_input))
+        calibration = calibrator.calibrate(
+            str(calibration_input), white_level=calibration_white_level
+        )
 
     # Step 2: Load PPM sample image
     ppm_image = PPMImage.load(

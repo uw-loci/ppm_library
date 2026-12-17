@@ -14,7 +14,6 @@ straight-line fit for display colormaps.
 Angles are degrees counterclockwise from image +x, with y up.
 """
 
-import logging
 import textwrap
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,8 +26,6 @@ from skimage.io import imread
 import matplotlib.colors as mcolors
 
 from ppm_library.imaging.ppm_image import resolve_white_level
-
-logger = logging.getLogger(__name__)
 
 # ROYGBIV color positions in hue space (0-1)
 # Red=0, Orange~0.08, Yellow~0.17, Green~0.33, Blue~0.58, Indigo~0.67, Violet~0.75, Red=1.0
@@ -228,12 +225,13 @@ def _clip_level(raw_image: np.ndarray, white_level: Optional[float] = None) -> f
             array, 65535 for full uint16), or None
 
     Returns:
-        white_level when given. Otherwise 255 for uint8, and for wider integer images
-        a bit depth (8, 10, 12, 14 or 16 bits) guessed from the largest value present,
-        with a warning.
+        white_level when given. Otherwise 255 for uint8 and 1.0 for a float image with
+        every value in 0..1.
 
     Raises:
-        ValueError: when white_level is not a positive number or a value is above it
+        ValueError: when white_level is not a positive number or a value is above it;
+            without white_level, for any other image (a wider integer type, or a float
+            image with values outside 0..1). The level is never taken from the pixels.
     """
     if white_level is not None:
         white = float(white_level)
@@ -250,21 +248,19 @@ def _clip_level(raw_image: np.ndarray, white_level: Optional[float] = None) -> f
     if raw_image.dtype == np.uint8:
         return 255.0
     if np.issubdtype(raw_image.dtype, np.floating):
-        return 1.0 if raw_image.max() <= 1.0 else float(raw_image.max())
-    peak = int(raw_image.max())
-    guessed = float(peak)
-    for bits in (8, 10, 12, 14, 16):
-        if peak <= (1 << bits) - 1:
-            guessed = float((1 << bits) - 1)
-            break
-    logger.warning(
-        "No white_level given for a %s calibration image; guessing %g from its largest "
-        "value (%d). Pass white_level (4095 for 12-bit, 65535 for 16-bit) to state it.",
-        raw_image.dtype,
-        guessed,
-        peak,
+        low, high = float(raw_image.min()), float(raw_image.max())
+        if low >= 0.0 and high <= 1.0:
+            return 1.0
+        raise ValueError(
+            f"The calibration image is {raw_image.dtype} with values {low:g} to {high:g}; "
+            "a float image must be in the range 0 to 1, or its white level must be given: "
+            "pass white_level."
+        )
+    raise ValueError(
+        f"The calibration image is {raw_image.dtype}; its white level is needed to know "
+        "where a channel clips: pass white_level, 4095 for 12-bit data in a 16-bit file or "
+        "65535 for full 16-bit."
     )
-    return guessed
 
 
 def _polar(
@@ -523,6 +519,7 @@ class RadialCalibrationResult:
         calibrator: "RadialCalibrator",
         extra_info: Optional[Dict[str, str]] = None,
         dpi: int = 150,
+        white_level: Optional[float] = None,
     ) -> None:
         """Create and save a calibration visualization plot.
 
@@ -544,6 +541,8 @@ class RadialCalibrationResult:
             extra_info: Optional dict of display-only metadata to show in
                 the info panel (e.g. {"Exposure R": "50 ms"})
             dpi: DPI for saved images (default 150, ignored for interactive)
+            white_level: Full-scale value of the image; needed unless it is uint8 or
+                float 0..1 (see RadialCalibrator.calibrate)
         """
         import matplotlib
 
@@ -556,7 +555,7 @@ class RadialCalibrationResult:
         fig, axes = plt_local.subplots(2, 2, figsize=(14, 14))
 
         # Normalize image to uint8 for display and HSV conversion
-        img_uint8 = RadialCalibrator._to_uint8(image)
+        img_uint8 = RadialCalibrator._to_uint8(image, white_level)
 
         # --- Plot 1: the pattern, zoomed, with each spoke's measured axis ---
         ax1 = axes[0, 0]
@@ -779,7 +778,8 @@ class RadialCalibrator:
             image: Original RGB image (uint8 or float)
             output_path: Path to save the mask visualization PNG
             dpi: DPI for the saved image (default 150)
-            white_level: Full-scale value of the image, or None (see calibrate)
+            white_level: Full-scale value of the image; needed unless it is uint8 or
+                float 0..1 (see calibrate)
         """
         import matplotlib
 
@@ -864,16 +864,16 @@ class RadialCalibrator:
             roi: Optional region of interest (y1, y2, x1, x2) to restrict search
             white_level: Full-scale value of the image (4095 for 12-bit data in a
                 16-bit file, 65535 for full 16-bit). When None, the significant bits an
-                OME-TIFF records are used; failing that, 8-bit images clip at 255 and
-                the level of a wider image is guessed from its largest value, with a
-                warning.
+                OME-TIFF records are used; failing that, only an 8-bit image or a float
+                image in 0..1 is accepted.
 
         Returns:
             RadialCalibrationResult with the hue-to-angle table, the linear fit and the
             per-spoke measurements
 
         Raises:
-            ValueError: when a pixel is above the white level
+            ValueError: when a pixel is above the white level, or the image is not
+                8-bit or float 0..1 and no white level is given or recorded
         """
         raw_image = self._load_raw_image(image_path)
         white_level = resolve_white_level(image_path, white_level)
