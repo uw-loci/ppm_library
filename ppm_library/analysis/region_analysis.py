@@ -321,10 +321,8 @@ def compute_circular_statistics(angles, mask=None):
     R = np.sqrt(sin_sum**2 + cos_sum**2) / n
 
     # Circular standard deviation
-    if R < 1e-10:
-        circular_std = 90.0  # Maximum dispersion for axial data
-    else:
-        circular_std = np.rad2deg(np.sqrt(-2.0 * np.log(R))) / 2.0
+    # 90.0 is the maximum dispersion for axial data
+    circular_std = 90.0 if R < 1e-10 else np.rad2deg(np.sqrt(-2.0 * np.log(R))) / 2.0
 
     return {
         "circular_mean": float(circular_mean),

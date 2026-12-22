@@ -41,18 +41,18 @@ def _make_gaussian_peaks(n_peaks=16, n_bins=256, sigma=3.0, base_height=100.0, v
 
 def _make_simple_radial_result(**overrides):
     """Return a minimal RadialCalibrationResult with sensible defaults."""
-    defaults = dict(
-        slope=1.0 / 180.0,
-        intercept=0.0,
-        inv_slope=180.0,
-        inv_intercept=0.0,
-        r_squared=0.99,
-        hue_offset=0.0,
-        angles=np.linspace(0, 170, 18),
-        hue_values=np.linspace(0, 170.0 / 180.0, 18),
-        samples=[],
-        center=(256, 256),
-    )
+    defaults = {
+        "slope": 1.0 / 180.0,
+        "intercept": 0.0,
+        "inv_slope": 180.0,
+        "inv_intercept": 0.0,
+        "r_squared": 0.99,
+        "hue_offset": 0.0,
+        "angles": np.linspace(0, 170, 18),
+        "hue_values": np.linspace(0, 170.0 / 180.0, 18),
+        "samples": [],
+        "center": (256, 256),
+    }
     defaults.update(overrides)
     return RadialCalibrationResult(**defaults)
 

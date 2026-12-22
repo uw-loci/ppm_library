@@ -22,6 +22,7 @@ Usage:
     python ppm_birefringence_maximization_test.py config.yml --mode calibrate
 """
 
+import contextlib
 import time
 import json
 import numpy as np
@@ -716,10 +717,9 @@ class PPMBirefringenceMaximizationTester:
             for iter_num in range(max_iterations):
                 iter_path = cal_dir / f"cal_{angle:+.2f}_iter{iter_num}.tif"
                 if iter_path.exists():
-                    try:
+                    # Ignore cleanup errors
+                    with contextlib.suppress(Exception):
                         iter_path.unlink()
-                    except Exception:
-                        pass  # Ignore cleanup errors
 
         self.calibrated_exposures = calibrated
 
@@ -1736,10 +1736,10 @@ class PPMBirefringenceMaximizationTester:
             norm_keys = []
             if self.birefringence_metrics:
                 first_raw = list(self.birefringence_metrics.values())[0]
-                raw_keys = [k for k in first_raw.keys() if k != "angle"]
+                raw_keys = [k for k in first_raw if k != "angle"]
             if self.normalized_metrics:
                 first_norm = list(self.normalized_metrics.values())[0]
-                norm_keys = [k for k in first_norm.keys() if k != "angle"]
+                norm_keys = [k for k in first_norm if k != "angle"]
 
             headers = ["angle"] + raw_keys + norm_keys
             f.write(",".join(headers) + "\n")

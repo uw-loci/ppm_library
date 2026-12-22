@@ -126,9 +126,8 @@ def _load_greyscale_mask(
             img = color.rgb2gray(img) * 255
     elif img.ndim == 2:
         # Already greyscale
-        if img.dtype == np.float64 or img.dtype == np.float32:
-            if img.max() <= 1.0:
-                img = img * 255
+        if (img.dtype == np.float64 or img.dtype == np.float32) and img.max() <= 1.0:
+            img = img * 255
 
     return img.astype(np.float64)
 

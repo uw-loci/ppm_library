@@ -25,6 +25,7 @@ from microscope_command_server.client.client import QuPathTestClient
 from microscope_control.config.manager import ConfigManager
 from ppm_library.ppm.polarizer_calibration import PolarizerCalibrationUtils
 from microscope_imageprocessing.correction.background import BackgroundCorrectionUtils
+import contextlib
 
 # Import the analysis module from same package
 try:
@@ -319,10 +320,8 @@ class PPMRotationSensitivityTester:
         self.logger.info("Reconnecting to reset socket state...")
         try:
             if self.client.socket:
-                try:
+                with contextlib.suppress(BaseException):
                     self.client.socket.close()
-                except:
-                    pass
                 self.client.socket = None
             self.connected = False
             time.sleep(0.5)
@@ -833,7 +832,7 @@ class PPMRotationSensitivityTester:
         stats_by_type = {}
 
         # Group measurements by test type
-        test_types = set(m.get("test_type", "unknown") for m in all_measurements)
+        test_types = {m.get("test_type", "unknown") for m in all_measurements}
 
         for test_type in test_types:
             type_measurements = [m for m in all_measurements if m.get("test_type") == test_type]
@@ -1080,13 +1079,13 @@ class PPMRotationSensitivityTester:
             elif test_name.startswith("deviation_"):
                 if results:
                     # Filter to numeric keys only (exclude reference image string keys)
-                    numeric_angles = [k for k in results.keys() if isinstance(k, (int, float))]
+                    numeric_angles = [k for k in results if isinstance(k, (int, float))]
                     summary["results"][test_name] = {
                         "images_acquired": len(results),
                         "angle_range": (
                             [min(numeric_angles), max(numeric_angles)] if numeric_angles else []
                         ),
-                        "reference_images": [k for k in results.keys() if isinstance(k, str)],
+                        "reference_images": [k for k in results if isinstance(k, str)],
                     }
                 else:
                     summary["results"][test_name] = {
@@ -1367,8 +1366,6 @@ class PPMRotationSensitivityTester:
 
             # Calculate combined metrics
             rep_2sigma = 0
-            baseline_noise = 0
-            intensity_sensitivity = 0
 
             if "repeatability" in self.test_results:
                 rep_2sigma = (

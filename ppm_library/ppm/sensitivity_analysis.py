@@ -511,10 +511,7 @@ class PPMRotationAnalyzer:
 
             # Determine normalization: use full bit depth (255 for 8-bit, 65535 for 16-bit)
             # NOT the image's dynamic range, which varies with angle
-            if base_img.max() > 255:
-                full_range = 65535.0  # 16-bit
-            else:
-                full_range = 255.0  # 8-bit
+            full_range = 65535.0 if base_img.max() > 255 else 255.0  # 16-bit, else 8-bit
 
             # Also compute the base image's actual dynamic range for reporting
             base_range = float(base_img.max() - base_img.min())
@@ -616,7 +613,7 @@ class PPMRotationAnalyzer:
 
         # Fourier analysis for retardance and orientation
         # This is a simplified version - actual implementation depends on specific PPM setup
-        n_pixels = image_stack.shape[1] * image_stack.shape[2]
+        image_stack.shape[1] * image_stack.shape[2]
 
         # Compute Fourier coefficients
         a0 = np.mean(image_stack, axis=0)
@@ -665,7 +662,7 @@ class PPMRotationAnalyzer:
             for deviation in deviations:
                 # Create modified angle list
                 modified_angles = base_angles.copy()
-                idx = modified_angles.index(target_angle)
+                modified_angles.index(target_angle)
 
                 # Simulate the deviated image
                 simulated = self.simulate_angular_deviations(target_angle, [deviation])
@@ -731,9 +728,7 @@ class PPMRotationAnalyzer:
         if comparison_angles is None:
             # Use small deviations if available
             comparison_angles = [
-                a
-                for a in self.images.keys()
-                if a != reference_angle and abs(a - reference_angle) <= 7
+                a for a in self.images if a != reference_angle and abs(a - reference_angle) <= 7
             ]
 
         n_comparisons = len(comparison_angles)
@@ -1450,7 +1445,7 @@ def main():
 
     # Generate report
     print("Generating report...")
-    report = analyzer.generate_report(df_differences, df_birefringence)
+    analyzer.generate_report(df_differences, df_birefringence)
 
     # Print summary to console
     print("\n" + "=" * 50)

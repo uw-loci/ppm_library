@@ -8,6 +8,7 @@ rotation stage, including finding crossed polarizer positions.
 from typing import Dict, Any
 import numpy as np
 import logging
+import contextlib
 
 logger = logging.getLogger(__name__)
 
@@ -306,10 +307,9 @@ class PolarizerCalibrationUtils:
         for i, hw_pos in enumerate(coarse_hw_positions):
             # Send progress update before each position (keeps connection alive)
             if progress_callback:
-                try:
+                # Don't fail calibration if progress reporting fails
+                with contextlib.suppress(Exception):
                     progress_callback(i, total_coarse, "coarse", f"Position {hw_pos:.0f}")
-                except Exception:
-                    pass  # Don't fail calibration if progress reporting fails
 
             # Set hardware position directly (raw encoder counts)
             rotation_stage.set_raw_position(hw_pos)
@@ -357,7 +357,6 @@ class PolarizerCalibrationUtils:
             logger_instance.info("Sine fit successful")
         except Exception as e:
             logger_instance.warning(f"Sine fit failed: {e}. Using initial guess.")
-            popt = initial_guess
 
         # Find local minima in coarse sweep
         inverted = -intensities_norm
@@ -430,12 +429,10 @@ class PolarizerCalibrationUtils:
             for j, hw_pos in enumerate(fine_hw_positions):
                 # Send progress update (keeps connection alive during fine sweeps)
                 if progress_callback:
-                    try:
+                    with contextlib.suppress(Exception):
                         progress_callback(
                             j, total_fine, f"fine_{min_idx+1}", f"Fine sweep {min_idx+1}"
                         )
-                    except Exception:
-                        pass
 
                 rotation_stage.set_raw_position(hw_pos)
 

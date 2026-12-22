@@ -207,10 +207,9 @@ def _orient_normals_outward(contour_points, normals, mask):
         test_pt = contour_points[i] + normals[i] * test_dist
         tx, ty = int(round(test_pt[0])), int(round(test_pt[1]))
 
-        if 0 <= ty < h and 0 <= tx < w:
-            if mask[ty, tx]:
-                # Normal points inward, flip it
-                normals[i] = -normals[i]
+        if 0 <= ty < h and 0 <= tx < w and mask[ty, tx]:
+            # Normal points inward, flip it
+            normals[i] = -normals[i]
 
 
 # =========================================================================
@@ -562,7 +561,7 @@ def compute_extended_tacs(pstacs_result, min_collagen_density=0.1, min_signal_th
     # No collagen signal -> Unclassified (0)
     ext_class[density_norm < min_signal_threshold] = 0
 
-    N = len(ext_class)
+    len(ext_class)
     n0 = int(np.sum(ext_class == 0))
     n1 = int(np.sum(ext_class == 1))
     n2 = int(np.sum(ext_class == 2))
@@ -1078,7 +1077,6 @@ def render_window_alignment_overlay(
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from PIL import Image
 
     op = window_metrics["order_parameter"]
     valid = ~np.isnan(op)
@@ -1112,7 +1110,6 @@ def render_window_orientation_overlay(
         region_w: target image width in pixels
     """
     import matplotlib.colors as mcolors
-    from PIL import Image
 
     mean = window_metrics["mean_angle_deg"]
     op = window_metrics["order_parameter"]

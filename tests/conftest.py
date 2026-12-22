@@ -41,7 +41,7 @@ def synthetic_ppm_intensities():
     intensities = offset + amplitude * np.cos(2 * (angles_rad - phase_shift))
 
     # Add some noise
-    noise = np.random.normal(0, 5, len(angles))
+    noise = np.random.default_rng().normal(0, 5, len(angles))
     intensities = intensities + noise
 
     return intensities.astype(np.float64)

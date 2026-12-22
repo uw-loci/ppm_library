@@ -186,7 +186,7 @@ class TestLoadImage:
     def test_channels_first_converted(self, tmp_path):
         """Channels-first (3, H, W) is transposed to (H, W, 3)."""
         # Create channels-first array and save via tifffile
-        chw = np.random.randint(0, 255, (3, 40, 50), dtype=np.uint8)
+        chw = np.random.default_rng().integers(0, 255, (3, 40, 50), dtype=np.uint8)
         path = tmp_path / "chw.tif"
         tifffile.imwrite(str(path), chw)
 
@@ -195,7 +195,7 @@ class TestLoadImage:
         assert loaded.dtype == np.uint8
 
     def test_rgba_converted_to_rgb(self, tmp_path):
-        rgba = np.random.randint(0, 255, (30, 40, 4), dtype=np.uint8)
+        rgba = np.random.default_rng().integers(0, 255, (30, 40, 4), dtype=np.uint8)
         path = tmp_path / "rgba.tif"
         tifffile.imwrite(str(path), rgba)
 

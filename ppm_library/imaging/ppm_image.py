@@ -9,13 +9,16 @@ import logging
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Tuple, Union
+from typing import TYPE_CHECKING, Optional, Tuple, Union
 
 import numpy as np
 from skimage import color
 from skimage.io import imread
 
 logger = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+    from ppm_library.calibration.radial import RadialCalibrationResult
 
 
 @dataclass
@@ -81,10 +84,7 @@ class AngleMap:
         Returns:
             Tuple of (counts, bin_edges)
         """
-        if mask is not None:
-            angles = self.get_angles_in_roi(mask)
-        else:
-            angles = self.angles[self.valid_mask]
+        angles = self.get_angles_in_roi(mask) if mask is not None else self.angles[self.valid_mask]
 
         return np.histogram(angles, bins=bins, range=(0, 180))
 

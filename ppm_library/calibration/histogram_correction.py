@@ -247,10 +247,8 @@ class HistogramCalibration:
 
         # Apply correction curve (divide by curve value at each hue bin)
         # This is pixel-wise, so we look up each pixel's correction factor
-        if mask is not None:
-            pixels_to_correct = mask
-        else:
-            pixels_to_correct = hue > 0  # Skip background
+        # Without a mask, skip background (hue 0)
+        pixels_to_correct = mask if mask is not None else hue > 0
 
         for i in range(256):
             bin_mask = (np.floor(hue) == i) & pixels_to_correct
@@ -260,7 +258,7 @@ class HistogramCalibration:
 
         # Apply phase shift
         if self.phase_shift != 0:
-            shift_hue = (self.phase_shift * self.phase_direction) / 255.0 * 180.0
+            (self.phase_shift * self.phase_direction) / 255.0 * 180.0
             # Convert shift to hue units (0-255 = 0-180 degrees)
             shift_bins = self.phase_shift * self.phase_direction
             corrected = np.mod(corrected + shift_bins, 255)

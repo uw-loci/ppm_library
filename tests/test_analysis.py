@@ -69,7 +69,7 @@ def _make_dark_rgb(shape=(16, 16)):
 # region_analysis.py tests
 # ===================================================================
 
-from ppm_library.analysis.region_analysis import (
+from ppm_library.analysis.region_analysis import (  # noqa: E402 (imports grouped by the section they test)
     compute_angles_from_rgb,
     compute_ppm_positive_mask,
     compute_masked_angles,
@@ -255,8 +255,7 @@ class TestComputeCircularStatistics:
 
     def test_uniform_angles_high_std_low_R(self):
         # Uniformly distributed angles 0-180
-        np.random.seed(42)
-        angles = np.random.uniform(0, 180, 10000)
+        angles = np.random.default_rng(42).uniform(0, 180, 10000)
         result = compute_circular_statistics(angles)
         assert result["resultant_length"] < 0.1
         assert result["circular_std"] > 40.0
@@ -356,7 +355,7 @@ class TestAnalyzeRegion:
 # surface_analysis.py tests
 # ===================================================================
 
-from ppm_library.analysis.surface_analysis import (
+from ppm_library.analysis.surface_analysis import (  # noqa: E402 (imports grouped by the section they test)
     compute_boundary_contour,
     compute_contour_normals,
     compute_border_zone_mask,
@@ -400,7 +399,7 @@ class TestComputeBoundaryContour:
         # All contour x values should be near the boundary edges (14.5 or 44.5)
         # or the y values should be near the boundary edges
         xs = c[:, 0]
-        ys = c[:, 1]
+        c[:, 1]
         # At least some points should be near the margins
         assert np.any(np.abs(xs - 14.5) < 1.0) or np.any(np.abs(xs - 44.5) < 1.0)
 
