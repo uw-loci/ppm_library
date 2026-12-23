@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-23
+
+### Changed
+
+- **Signature change: the polarizer calibration has no default exposure.**
+  `PolarizerCalibrationUtils.calibrate_hardware_offset_two_stage` and
+  `calibrate_hardware_offset_with_stability_check` used to run at 10 ms when the caller gave
+  no `exposure_ms`. The crossed-polarizer minimum they find depends on the exposure, so a
+  value nobody chose is not a safe default. `exposure_ms` is now a required keyword
+  argument of both; a call without it raises `TypeError` before the hardware is touched. In
+  `calibrate_hardware_offset_two_stage` the arguments after `fine_step_deg` (`exposure_ms`,
+  `channel`, `logger_instance`, `progress_callback`) are keyword-only. Callers that already
+  pass `exposure_ms=...` (the microscope command server does) need no change.
+  `find_crossed_polarizer_positions` is unchanged.
+
 ## [1.8.0] - 2026-12-17
 
 ### Changed

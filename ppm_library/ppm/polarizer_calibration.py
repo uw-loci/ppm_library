@@ -207,7 +207,8 @@ class PolarizerCalibrationUtils:
         coarse_step_deg: float = 5.0,
         fine_range_deg: float = 10.0,
         fine_step_deg: float = 0.1,
-        exposure_ms: float = 10.0,
+        *,
+        exposure_ms: float,
         channel: int = 1,
         logger_instance=None,
         progress_callback=None,
@@ -234,7 +235,7 @@ class PolarizerCalibrationUtils:
             coarse_step_deg: Step size for coarse sweep (default: 5.0 deg).
             fine_range_deg: Range around each minimum for fine sweep (default: 10.0 deg, increased for optical stability).
             fine_step_deg: Step size for fine sweep (default: 0.1 deg).
-            exposure_ms: Camera exposure time in milliseconds (default: 10.0).
+            exposure_ms: Camera exposure time in milliseconds. Required: there is no default.
             channel: Which RGB channel to analyze (0=R, 1=G, 2=B, None=mean).
             logger_instance: Logger for output messages.
             progress_callback: Optional callback(current, total, stage, message) for progress updates.
@@ -506,7 +507,12 @@ class PolarizerCalibrationUtils:
 
     @staticmethod
     def calibrate_hardware_offset_with_stability_check(
-        hardware, num_runs: int = 3, stability_threshold_counts: float = 50.0, **kwargs
+        hardware,
+        num_runs: int = 3,
+        stability_threshold_counts: float = 50.0,
+        *,
+        exposure_ms: float,
+        **kwargs,
     ) -> Dict[str, Any]:
         """
         Run hardware offset calibration multiple times to check optical stability.
@@ -519,6 +525,7 @@ class PolarizerCalibrationUtils:
             hardware: PycromanagerHardware instance
             num_runs: Number of calibration runs to perform (default: 3)
             stability_threshold_counts: Maximum acceptable variation in encoder counts (default: 50.0 = 0.05deg)
+            exposure_ms: Camera exposure time in milliseconds, passed to every run. Required.
             **kwargs: Additional arguments passed to calibrate_hardware_offset_two_stage
                       (including progress_callback for connection keepalive)
 
@@ -562,6 +569,7 @@ class PolarizerCalibrationUtils:
 
             # Pass the wrapper callback
             run_kwargs = dict(kwargs)
+            run_kwargs["exposure_ms"] = exposure_ms
             run_kwargs["progress_callback"] = run_progress_callback if progress_callback else None
 
             result = PolarizerCalibrationUtils.calibrate_hardware_offset_two_stage(
